@@ -46,10 +46,16 @@ def main():
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--every', default='20,5', help='the samples to try in turn, as one tree in this many')
     p.add_argument('--shard', default='1/1', help='take the first of this many parts, as in 1/4')
+    p.add_argument('--missed', help='try only the edits that the results in this file say were missed')
     p.add_argument('--list', action='store_true', help='only list the edits')
     a = p.parse_args()
     part, parts = map(int, a.shard.split('/'))
-    found = list(mutants(a.rattle))[part - 1::parts]
+    key = lambda m: (m['file'], m['line'], m['definition'], m['dropped'])
+    found = list(mutants(a.rattle))
+    if a.missed:
+        missed = {key(m) for m in json.loads(pathlib.Path(a.missed).read_text()) if m['caught'] == 'no'}
+        found = [x for x in found if key(x[0]) in missed]
+    found = found[part - 1::parts]
     if a.list:
         for m, _, _ in found: print('%-20s %-20s %4d  %s' % (m['file'], m['definition'], m['line'], m['dropped']))
         return print('%d edits' % len(found))
@@ -57,7 +63,6 @@ def main():
     # The trees that fail before any edit don't count.
     before = {(h, e): failing(a.rattle, h, e, a.jobs) for h, e in passes}
     out = pathlib.Path(a.out); results = json.loads(out.read_text()) if out.exists() else []
-    key = lambda m: (m['file'], m['line'], m['definition'], m['dropped'])
     seen = {key(m) for m in results}
     for m, path, text in found:
         if key(m) in seen: continue
