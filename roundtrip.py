@@ -65,9 +65,9 @@ def filled(form, sort, some, hints):
     listed = ',\n'.join('  (Ast.cons %s Ast.nil)' % t for t in some)
     return HEAD + form % dict(sort=sort, what=what, hints=hints, parse=parse % hints, trees=listed)
 
-def scan(rattle, work, hints=False, every=1, jobs=4, batch=400):
+def scan(rattle, work, hints=False, every=1, jobs=4, batch=400, source=None):
     """The verdict on each tree, as (sort, tree, verdict)."""
-    todo = [(sort, i, some[i:i + batch]) for sort, some in (('statement', trees.statements()), ('item', trees.items()))
+    todo = [(sort, i, some[i:i + batch]) for sort, some in (source or {'statement': trees.statements(), 'item': trees.items()}).items()
             for some in [list(dict.fromkeys(some))[::every]] for i in range(0, len(some), batch)]
     work = pathlib.Path(work).resolve()
     name = lambda job: 'S%s%06d' % (job[0][0], job[1])

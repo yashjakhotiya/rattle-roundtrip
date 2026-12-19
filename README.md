@@ -46,6 +46,16 @@ The printer got two of its hint positions, the one in an otherwise empty block a
 - In 2, a `break`'s value starts with a label. rustc's parser refuses that too.
 - In 1, a hint comes before a call of a macro at `macro_rules::m`.
 
+The patch changes nothing that Rattle's own code relies on. `corpus.py` reads the 1,668 files under 120 KB in its library, language tests and test programs with both grammars. All 15,273 function bodies come out the same.
+
+## What a tree needs before the law can hold for all of them
+
+Rattle's type for trees allows many that no text means, so the law can't hold for every value of the type. `trees.py` avoids those by hand. `invariants.py` lists 19 facts that it relies on, each with a tree that breaks it, and checks that the grammar reads none of these back. A type that ruled them out would come close to one that the law can be stated over.
+
+## How much the law misses
+
+`mutate.py` drops one condition of the lookahead at a time, such as `or next "&"`, and runs the law on each edited grammar. MUTANTS
+
 ## What is proved
 
 - [`proofs/released/src/Refused.antt`](proofs/released/src/Refused.antt) proves that the released grammar refuses a program for each cause above but one. The kernel evaluates the grammar on each text. Ghost items aren't there because the grammar reads them as another tree.
@@ -76,6 +86,14 @@ python3 roundtrip.py --hints
 
 ```bash
 python3 roundtrip.py --hints --rattle build/rattle
+```
+
+```bash
+python3 invariants.py
+```
+
+```bash
+python3 corpus.py build/rattle
 ```
 
 ```bash

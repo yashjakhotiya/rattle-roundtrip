@@ -51,6 +51,7 @@ jobs:
       - name: Law
         working-directory: rattle-roundtrip
         run: |
+          python3 invariants.py
           python3 roundtrip.py --every 10
           python3 roundtrip.py --every 10 --hints
           python3 roundtrip.py --every 10 --rattle build/rattle
