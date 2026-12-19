@@ -28,7 +28,7 @@ abbrev summary : Text → List ℕ
 summary text = elim (file text) [ None ↦ [] | Some items ↦ checksum 1 (print_file false items) ∷ map of_body (bodies items) ]
 
 abbrev pub value : List ℕ
-value = summary (%s)
+value = summary (SOURCE)
 '''
 
 def literal(source):
@@ -43,7 +43,7 @@ def read(rattle, files, work, jobs):
     roundtrip.setup(work, names, rattle)
     def one(job):
         name, file = job
-        r = roundtrip.run(work, name, HEAD + SUMMARY % literal(file.read_bytes()))
+        r = roundtrip.run(work, name, HEAD + SUMMARY.replace('SOURCE', literal(file.read_bytes())))
         if r.returncode: raise RuntimeError('%s could not run\n%s' % (file, (r.stdout + r.stderr)[:2000]))
         return [int(x) for x in re.findall(r'\d+', r.stdout)]
     with cf.ThreadPoolExecutor(jobs) as pool: return list(pool.map(one, zip(names, files)))
