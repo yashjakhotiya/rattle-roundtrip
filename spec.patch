@@ -240,7 +240,7 @@ index f6dfccc..bb3a4d3 100644
      ∣ "async" ⇒ is Ast.async · flag "move" · clauses · block
      ∣ when (next "#")
 -        (hints true >>= λ _. when (next "|" or next "||" or next "move") (closure structs) ∣ fail)
-+        (hints true >>= λ _. 
++        (hints true >>= λ _.
 +          when (next "|" or next "||" or next "move") (closure structs)
 +          ∣ when (next "async" and closure_is_second)
 +            (is Ast.async_closure <· any_token · closure structs)
