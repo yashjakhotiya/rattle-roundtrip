@@ -1,0 +1,200 @@
+-- How the text of a type starts, and what may follow it.
+from Every.Fixed use
+    amp, bang, bracket, colons, dyn_word, extern_word, fn_word, for_word, impl_word, lt, opening,
+    star, underscore, unsafe_word
+from Every.Steps use first_byte, first_kind, first_text, second_kind
+from Every.Tokens use Token, text_of
+from Every.Tree use
+    Name, Tree, absolute, applied, crate, dyn, function, generic, generic_applied, impl, inferred,
+    more_segments, name_token, named, never, no_segments, path_type, plain, pointer, put, qualified,
+    reference, relative, segment, segments, self_type, self_value, simple, simple_path, slice,
+    super, tuple, type
+from Rattle.std_lemmas.specs.Comparisons use bytes_eq
+from Rattle.syntax.specs.Lookahead use same_kind
+from Rattle.syntax.specs.Notation use token
+from Rattle.syntax.types use
+    Arrow, Bang, CloseParen, Colon, ColonColon, Const, Crate, End, Eq, False, For, Identifier,
+    Lifetime, Lt, Minus, Mut, Number, OpenBlock, OpenBlockLike, OpenBrace, OpenExpression,
+    OpenParen, OpenPath, OpenType, Question, Quoted, SelfType, SelfValue, Shl, Super, True,
+    Underscore, Use, token-TokenKind as TokenKind
+from RattleLemmas.Tests use ◌==◌
+from RattleLemmas.Text use codes
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+abbrev pub none_of : List TokenKind → TokenKind → Bool
+none_of [] kind = true
+none_of (it ∷ rest) kind = not (same_kind kind it) && none_of rest kind
+
+-- What may follow a type.
+unfoldable pub calm : TokenKind → Bool
+calm = none_of [ OpenParen, ColonColon, Lt, Shl, Bang, Arrow, Mut, Const, Identifier, SelfValue,
+    SelfType, Crate, Super, OpenPath, OpenType, Lifetime, Question, For, Use ]
+
+-- What may follow the name that a type starts with.
+unfoldable pub after_name : TokenKind → Bool
+after_name = none_of [ Mut, Const, Identifier, SelfValue, OpenPath, OpenType, Colon, Eq ]
+
+-- What a type that doesn't start with a name or a `_` starts with.
+unfoldable pub opener : Token → Bool
+opener token =
+    none_of [ Identifier, Underscore, Lifetime, Number, Quoted, True, False, Minus, Mut, CloseParen,
+        End, OpenBrace, OpenBlock, OpenBlockLike, OpenExpression ]
+      token.kind
+    && not (token.first == b'>')
+    && not (bytes_eq (text_of token) (codes "pin"))
+
+pub data Face (rest : List Token) : List Token → Type 0 where
+  opens : (token : Token) (more : List Token) → opener token ≡ true → Face rest (token ∷ more)
+  hole : Face rest (underscore ∷ rest)
+  name_only : (name : Name) → Face rest (name_token name ∷ rest)
+  name_then : (name : Name) (token : Token) (more : List Token)
+      → after_name token.kind ≡ true
+      → Face rest (name_token name ∷ token ∷ more)
+
+segment_face : (first : Tree segment) (others : Tree segments) (rest : List Token)
+    → Face rest (put first (put others rest))
+unfolding put after_name opener same_kind
+segment_face (plain name) no_segments rest = name_only name
+segment_face (plain name) (more_segments _ _) rest = name_then name colons _ refl
+segment_face (generic name _ _) others rest = name_then name lt _ refl
+segment_face (applied name _ _) others rest = name_then name opening _ refl
+segment_face (generic_applied name _ _ _) others rest = name_then name lt _ refl
+
+pub simple_face : (it : Tree simple_path) (rest : List Token) → Face rest (put it rest)
+unfolding put after_name opener same_kind
+simple_face (relative first others) rest = segment_face first others rest
+simple_face (absolute _ _) rest = opens colons _ refl
+
+pub face : (ty : Tree type) (rest : List Token) → Face rest (put ty rest)
+unfolding put after_name opener same_kind
+face (path_type (simple it)) rest = simple_face it rest
+face (path_type (qualified _ _ _ _)) rest = opens lt _ refl
+face never rest = opens bang _ refl
+face inferred rest = hole
+face (reference _ _ _) rest = opens amp _ refl
+face (pointer _ _) rest = opens star _ refl
+face (slice _) rest = opens bracket _ refl
+face (tuple _) rest = opens opening _ refl
+face (function (_ ∷ _) _ _ _ _ _) rest = opens for_word _ refl
+face (function [] true _ _ _ _) rest = opens unsafe_word _ refl
+face (function [] false (Some _) _ _ _) rest = opens extern_word _ refl
+face (function [] false None _ _ _) rest = opens fn_word _ refl
+face (dyn _) rest = opens dyn_word _ refl
+face (impl _) rest = opens impl_word _ refl
+
+-- What isn't there, at the start of a type
+
+pub quiet_pin : (rest tokens : List Token)
+    → calm (first_kind rest) ≡ true
+    → Face rest tokens
+    → (bytes_eq (first_text tokens) (codes "pin")
+        && (same_kind (second_kind tokens) Mut
+            || same_kind (second_kind tokens) Const
+            || same_kind (second_kind tokens) Identifier
+            || same_kind (second_kind tokens) SelfValue
+            || same_kind (second_kind tokens) OpenPath
+            || same_kind (second_kind tokens) OpenType))
+      ≡ false
+unfolding calm after_name opener same_kind
+quiet_pin rest _ quiet (opens token more start) = grind_qf
+quiet_pin rest _ quiet hole = refl
+quiet_pin rest _ quiet (name_only name) = grind_qf
+quiet_pin rest _ quiet (name_then name token more after) = grind_qf
+
+-- What no type starts with.
+unfoldable pub starts : List Token → Bool
+starts tokens =
+    none_of [ Lifetime, Number, Quoted, True, False, Minus, Mut, CloseParen, End, OpenBrace,
+        OpenBlock, OpenBlockLike, OpenExpression ]
+      (first_kind tokens)
+    && not (first_byte tokens == b'>')
+
+pub first_false : (left right : Bool) → left || right ≡ false → left ≡ false
+first_false false _ _ = refl
+first_false true _ holds = grind_qf
+
+pub second_false : (left right : Bool) → left || right ≡ false → right ≡ false
+second_false false _ holds = holds
+second_false true _ holds = grind_qf
+
+pub face_starts : {rest tokens : List Token} → Face rest tokens → starts tokens ≡ true
+unfolding starts opener same_kind
+face_starts (opens token more start) = grind_qf
+face_starts hole = refl
+face_starts (name_only (named word)) =
+    rw (second_false (word.first == b'<') (word.first == b'>') word.is_no_angle) refl
+face_starts (name_only self_value) = refl
+face_starts (name_only self_type) = refl
+face_starts (name_only crate) = refl
+face_starts (name_only super) = refl
+face_starts (name_then (named word) _ _ _) =
+    rw (second_false (word.first == b'<') (word.first == b'>') word.is_no_angle) refl
+face_starts (name_then self_value _ _ _) = refl
+face_starts (name_then self_type _ _ _) = refl
+face_starts (name_then crate _ _ _) = refl
+face_starts (name_then super _ _ _) = refl
+
+-- One at a time
+
+abbrev pub lacks : TokenKind → List Token → Type 0
+lacks kind tokens = same_kind (first_kind tokens) kind ≡ false
+
+mod _ (tokens : List Token) (start : starts tokens ≡ true) where
+  pub not_lifetime : lacks Lifetime tokens
+  unfolding starts
+  not_lifetime = grind_qf
+
+  pub not_mut : lacks Mut tokens
+  unfolding starts
+  not_mut = grind_qf
+
+  pub not_closing : lacks CloseParen tokens
+  unfolding starts
+  not_closing = grind_qf
+
+  pub not_number : lacks Number tokens
+  unfolding starts
+  not_number = grind_qf
+
+  pub not_quoted : lacks Quoted tokens
+  unfolding starts
+  not_quoted = grind_qf
+
+  pub not_true : lacks True tokens
+  unfolding starts
+  not_true = grind_qf
+
+  pub not_false : lacks False tokens
+  unfolding starts
+  not_false = grind_qf
+
+  pub not_minus : lacks Minus tokens
+  unfolding starts
+  not_minus = grind_qf
+
+  pub not_brace : lacks OpenBrace tokens
+  unfolding starts
+  not_brace = grind_qf
+
+  pub not_block : lacks OpenBlock tokens
+  unfolding starts
+  not_block = grind_qf
+
+  pub not_block_like : lacks OpenBlockLike tokens
+  unfolding starts
+  not_block_like = grind_qf
+
+  pub not_expression : lacks OpenExpression tokens
+  unfolding starts
+  not_expression = grind_qf
+
+  pub not_end : lacks End tokens
+  unfolding starts
+  not_end = grind_qf
+
+  pub not_right_angle : first_byte tokens == b'>' ≡ false
+  unfolding starts
+  not_right_angle = grind_qf

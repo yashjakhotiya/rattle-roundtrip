@@ -1,0 +1,181 @@
+-- The grammar of types, at the text of each kind of type.
+from Every.Faces use not_closing, not_lifetime, not_mut, starts
+from Every.Fixed use
+    amp, bang, bracket, closing, comma, const_word, dyn_word, end_bracket, impl_word, mut_word,
+    opening, star, underscore
+from Every.Steps use
+    at-first, at_byte-first, first_byte, first_kind, first_text, its-kind, its-second, its-text,
+    second_kind
+from Every.Tokens use Token, front-shown, past-shown, shown, taken-shown, upcoming-shown
+from Every.Tree use Word, put_access, put_maybe, text
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.std_lemmas.specs.Comparisons use bytes_eq
+from Rattle.syntax.specs.Ast use Access, Ast, Sort, to_many
+from Rattle.syntax.specs.Grammar use any_type, bounds as bounds_rule, path as path_rule
+from Rattle.syntax.specs.Grammar.Types use type as inner_type
+from Rattle.syntax.specs.Grammar.Words use at_path
+from Rattle.syntax.specs.Lookahead use
+    at_byte, at_list_end, at_word, next, same_kind, second_is, spelled
+from Rattle.syntax.specs.Notation use Inner, repeat, separator, ◌<·◌
+from Rattle.syntax.types use
+    Bang, ColonColon, Const, Crate, Identifier, Lifetime, Mut, OpenPath, OpenType, SelfType,
+    SelfValue, Super
+from RattleLemmas.Tests use ◌==◌
+from RattleLemmas.Text use codes
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, ◌∷◌
+from std.Option use Option, map, none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+-- A path
+
+unfoldable pub starts_path : List Token → Bool
+starts_path tokens =
+    same_kind (first_kind tokens) Identifier
+    || same_kind (first_kind tokens) SelfValue
+    || same_kind (first_kind tokens) SelfType
+    || same_kind (first_kind tokens) Crate
+    || same_kind (first_kind tokens) Super
+    || same_kind (first_kind tokens) ColonColon
+    || same_kind (first_kind tokens) OpenPath
+    || first_byte tokens == b'<'
+
+pub at_path-shown : (tokens : List Token) → at_path (shown tokens) ≡ starts_path tokens
+unfolding starts_path
+at_path-shown tokens =
+    rw (at-first Identifier tokens, at-first SelfValue tokens, at-first SelfType tokens,
+        at-first Crate tokens, at-first Super tokens, at-first ColonColon tokens,
+        at-first OpenPath tokens, at_byte-first b'<' tokens)
+      refl
+
+pub read_path : (inner : Inner) (tokens rest : List Token) (found : Ast Sort.path)
+    → starts_path tokens ≡ true
+    → same_kind (first_kind rest) Bang ≡ false
+    → path_rule true inner (shown tokens) ≡ Some (found, shown rest)
+    → any_type inner (shown tokens) ≡ Some (Ast.named_type found, shown rest)
+unfolding any_type
+read_path inner tokens rest found start no_bang reads =
+    rw (at_path-shown tokens, start, reads, at-first Bang rest, no_bang) refl
+
+-- One token
+
+pub read_never : (inner : Inner) (rest : List Token)
+    → any_type inner (shown (bang ∷ rest)) ≡ Some (Ast.never_type, shown rest)
+unfolding any_type same_kind at_byte
+read_never inner rest = simp (upcoming-shown bang rest, front-shown bang rest, past-shown bang rest)
+
+pub read_inferred : (inner : Inner) (rest : List Token)
+    → any_type inner (shown (underscore ∷ rest)) ≡ Some (Ast.inferred_type, shown rest)
+unfolding any_type same_kind at_byte
+read_inferred inner rest =
+    simp (upcoming-shown underscore rest, front-shown underscore rest, past-shown underscore rest)
+
+-- References and pointers
+
+mod _ (inner : Inner) (tokens rest : List Token) (found : Ast Sort.type)
+    (reads : inner.type (shown tokens) ≡ Some (found, shown rest)) where
+  pub read_pointer : (is_mutable : Bool)
+      → any_type inner (shown (star ∷ cond is_mutable mut_word const_word ∷ tokens))
+        ≡ Some (Ast.pointer_type is_mutable found, shown rest)
+  unfolding any_type same_kind at_byte
+  read_pointer true =
+      let next = mut_word ∷ tokens in
+      simp (upcoming-shown star next, front-shown star next, past-shown star next,
+        upcoming-shown mut_word tokens, past-shown mut_word tokens, reads)
+  read_pointer false =
+      let next = const_word ∷ tokens in
+      simp (upcoming-shown star next, front-shown star next, past-shown star next,
+        upcoming-shown const_word tokens, past-shown const_word tokens, reads)
+
+  pub read_shared : (lifetime : Option (Word Lifetime)) (how : Access)
+      → starts tokens ≡ true
+      → (bytes_eq (first_text tokens) (codes "pin")
+          && (same_kind (second_kind tokens) Mut
+              || same_kind (second_kind tokens) Const
+              || same_kind (second_kind tokens) Identifier
+              || same_kind (second_kind tokens) SelfValue
+              || same_kind (second_kind tokens) OpenPath
+              || same_kind (second_kind tokens) OpenType))
+        ≡ false
+      → any_type inner (shown (amp ∷ put_maybe lifetime (put_access how tokens)))
+        ≡ Some (Ast.reference_type (map text lifetime) how found, shown rest)
+  unfolding any_type same_kind at_byte at_word second_is starts
+  read_shared None (record { is_pinned = false; is_mutable = false }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared None (record { is_pinned = false; is_mutable = true }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared None (record { is_pinned = true; is_mutable = false }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared None (record { is_pinned = true; is_mutable = true }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared (Some word) (record { is_pinned = false; is_mutable = false }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared (Some word) (record { is_pinned = false; is_mutable = true }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared (Some word) (record { is_pinned = true; is_mutable = false }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+  read_shared (Some word) (record { is_pinned = true; is_mutable = true }) start no_pin =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, its-kind tokens, its-text tokens,
+        its-second tokens, no_pin, not_lifetime tokens start, not_mut tokens start, reads)
+
+  pub read_slice : (after : List Token)
+      → rest ≡ end_bracket ∷ after
+      → any_type inner (shown (bracket ∷ tokens)) ≡ Some (Ast.slice_type found, shown after)
+  unfolding any_type same_kind at_byte
+  read_slice after closes =
+      let reads_here : inner.type (shown tokens) ≡ Some (found, shown (end_bracket ∷ after)) =
+        rw (← closes) reads in
+      simp (upcoming-shown, front-shown, past-shown, reads_here)
+
+  -- A type in parentheses is that type.
+  pub read_parens : (after : List Token)
+      → starts tokens ≡ true
+      → rest ≡ closing ∷ after
+      → any_type inner (shown (opening ∷ tokens)) ≡ Some (found, shown after)
+  unfolding any_type same_kind at_byte
+  read_parens after start closes =
+      let reads_here : inner.type (shown tokens) ≡ Some (found, shown (closing ∷ after)) =
+        rw (← closes) reads in
+      simp (upcoming-shown, front-shown, past-shown, its-kind tokens, not_closing tokens start,
+        reads_here)
+
+  pub read_tuple : (more after : List Token) (others : List (Ast Sort.type))
+      → starts tokens ≡ true
+      → rest ≡ comma ∷ more
+      → repeat MAX_FILE_BYTES
+          (at_list_end (spelled ")"))
+          (inner_type <· separator "," (next ")"))
+          inner
+          (shown more)
+        ≡ Some (others, shown (closing ∷ after))
+      → any_type inner (shown (opening ∷ tokens))
+        ≡ Some (Ast.tuple_type (Ast.cons found (to_many others)), shown after)
+  unfolding any_type same_kind at_byte
+  read_tuple more after others start goes_on rests =
+      let reads_here : inner.type (shown tokens) ≡ Some (found, shown (comma ∷ more)) =
+        rw (← goes_on) reads in
+      simp (upcoming-shown, front-shown, past-shown, its-kind tokens, not_closing tokens start,
+        reads_here, rests)
+
+pub read_unit : (inner : Inner) (rest : List Token)
+    → any_type inner (shown (opening ∷ closing ∷ rest)) ≡ Some (Ast.tuple_type Ast.nil, shown rest)
+unfolding any_type same_kind at_byte
+read_unit inner rest = simp (upcoming-shown, front-shown, past-shown)
+
+mod _ (inner : Inner) (tokens rest : List Token) (found : Ast (Sort.many Sort.bound))
+    (reads : bounds_rule inner (shown tokens) ≡ Some (found, shown rest)) where
+  pub read_dyn : any_type inner (shown (dyn_word ∷ tokens)) ≡ Some (Ast.dyn_type found, shown rest)
+  unfolding any_type same_kind at_byte
+  read_dyn = simp (upcoming-shown, front-shown, past-shown, reads)
+
+  pub read_impl :
+      any_type inner (shown (impl_word ∷ tokens)) ≡ Some (Ast.impl_type found, shown rest)
+  unfolding any_type same_kind at_byte
+  read_impl = simp (upcoming-shown, front-shown, past-shown, reads)

@@ -1,0 +1,135 @@
+-- Source text as a list of tokens with a space after each, and what each step of the grammar does to one.
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌≤◌
+from Rattle.base.specs.Text use Text
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.syntax.specs.Input use
+    Input, drop_bytes, from_source, front, joined, past, past_trivia, prepend, size as input_size,
+    take_bytes, upcoming
+from Rattle.syntax.specs.Lookahead use next
+from Rattle.syntax.specs.Notation use token
+from Rattle.syntax.specs.Tokens use after_trivia, first_token, skip_trivia, starts_comment
+from Rattle.syntax.types use End, token-TokenKind as TokenKind
+from RattleLemmas.Tests use ◌==◌
+from native.List use drop, length, length-append, take
+from native.Nat use add-zero
+from std.Bool use false, ◌||◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Option use none as None
+from std.Path use ap, refl, ◌≡◌
+
+-- A text that is read as one token, whatever follows the space after it.
+pub record Token : Type 0 where
+  pub kind : TokenKind
+  pub first : ℕ
+  pub others : Text
+  pub is_one :
+      (rest : Text) → first_token (first ∷ others ++ (b' ' ∷ rest)) ≡ (kind, suc (length others))
+  pub is_seen : is_ascii_whitespace first || first == b'/' ≡ false
+
+abbrev pub text_of : Token → Text
+text_of token = token.first ∷ token.others
+
+abbrev pub len_of : Token → ℕ
+len_of token = suc (length token.others)
+
+unfoldable pub render : List Token → Text
+render [] = []
+render (token ∷ rest) = text_of token ++ (b' ' ∷ render rest)
+
+unfoldable pub shown : List Token → Input
+shown tokens = from_source (render tokens)
+
+-- What is skipped
+
+skip-seen : (first : ℕ) (rest : Text)
+    → is_ascii_whitespace first || first == b'/' ≡ false
+    → skip_trivia false (first ∷ rest) ≡ first ∷ rest
+unfolding skip_trivia after_trivia starts_comment
+skip-seen first rest seen = grind_qf
+
+skip-render : (tokens : List Token) → skip_trivia false (b' ' ∷ render tokens) ≡ render tokens
+unfolding render skip_trivia after_trivia
+skip-render [] = refl
+skip-render (token ∷ rest) =
+    skip-seen token.first (token.others ++ (b' ' ∷ render rest)) token.is_seen
+
+-- Cutting a text
+
+drop_bytes-left :
+    (left right : Text) → drop_bytes (length left) (from_source (left ++ right)) ≡ from_source right
+unfolding drop_bytes prepend
+drop_bytes-left [] right = refl
+drop_bytes-left (_ ∷ left) right = drop_bytes-left left right
+
+drop-left : (left : Text) (next : ℕ) (right : Text)
+    → drop (length left) (left ++ (next ∷ right)) ≡ next ∷ right
+drop-left [] next right = refl
+drop-left (_ ∷ left) next right = drop-left left next right
+
+take-left : (left right : Text) → take (length left) (left ++ right) ≡ left
+take-left [] right = refl
+take-left (it ∷ left) right = ap (◌∷◌ it) (take-left left right)
+
+-- Reading a token
+
+or_nothing : (text : Text)
+    → elim text as (λ _. Input) [ [] ↦ [] | first ∷ others ↦ prepend None (first ∷ others) [] ]
+      ≡ from_source text
+unfolding prepend
+or_nothing [] = refl
+or_nothing (_ ∷ _) = refl
+
+pub upcoming-shown : (token : Token) (rest : List Token)
+    → upcoming (shown (token ∷ rest)) ≡ (token.kind, len_of token)
+unfolding shown render prepend upcoming
+upcoming-shown token rest = token.is_one (render rest)
+
+pub past-shown :
+    (token : Token) (rest : List Token) → past (len_of token) (shown (token ∷ rest)) ≡ shown rest
+unfolding shown render prepend past_trivia
+past-shown token rest =
+    rw (drop_bytes-left (text_of token) (b' ' ∷ render rest), skip-render rest)
+      (or_nothing (render rest))
+
+pub front-shown : (token : Token) (rest : List Token)
+    → front (shown (token ∷ rest)) ≡ text_of token ++ (b' ' ∷ render rest)
+unfolding shown render prepend front
+front-shown token rest = refl
+
+pub taken-shown : (token : Token) (rest : List Token)
+    → joined (take_bytes (len_of token) (shown (token ∷ rest))) ≡ text_of token
+unfolding shown render prepend take_bytes joined
+taken-shown token rest =
+    rw (drop-left token.others b' ' (render rest), take-left token.others (b' ' ∷ render rest))
+      (append-nil (text_of token))
+
+pub upcoming-end : upcoming (shown []) ≡ (End, 0)
+unfolding shown render prepend upcoming
+upcoming-end = refl
+
+pub front-end : front (shown []) ≡ []
+unfolding shown render prepend front
+front-end = refl
+
+pub past-end : past 0 (shown []) ≡ shown []
+unfolding shown render prepend drop_bytes past_trivia skip_trivia after_trivia
+past-end = refl
+
+-- A whole text
+
+pub bytes_len : (tokens : List Token) → input_size (shown tokens) ≡ length (render tokens)
+unfolding shown prepend render input_size
+bytes_len [] = refl
+bytes_len (token ∷ rest) = add-zero (suc (length (token.others ++ (b' ' ∷ render rest))))
+
+pub tokens_len : (tokens : List Token) → 2 * length tokens ≤ length (render tokens)
+unfolding render
+tokens_len [] = omega
+tokens_len (token ∷ rest) =
+    let more = tokens_len rest in rw (length-append token.others (b' ' ∷ render rest)) omega
+
+pub no_trivia : (tokens : List Token) → past_trivia (shown tokens) ≡ shown tokens
+unfolding shown prepend render past_trivia
+no_trivia [] = refl
+no_trivia (token ∷ rest) =
+    rw (skip-seen token.first (token.others ++ (b' ' ∷ render rest)) token.is_seen) refl

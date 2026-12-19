@@ -36,7 +36,7 @@ pub record Refused : Type 0 where
   -- A target's clause after a bound.
   pub a_target_after_bounds : file (codes "fn f() -> impl Copy for \"x86-64-v3\" { 1 } { }") ≡ None
   -- A pinned tuple field whose type starts with no name.
-  pub a_pinned_array : file (codes "struct S(pin [u8; 4]);") ≡ None
+  pub a_pinned_reference : file (codes "struct S(pin &u8);") ≡ None
   -- An impl for the type `!`.
   pub an_impl_for_never : file (codes "impl ! { }") ≡ None
   -- An impl for a type that starts with a `<`.
@@ -72,7 +72,7 @@ unfolding
 refused = record {
   a_bound_named_spec = refl;
   a_target_after_bounds = refl;
-  a_pinned_array = refl;
+  a_pinned_reference = refl;
   an_impl_for_never = refl;
   an_impl_for_a_projection = refl;
   a_hinted_crate_macro = refl;

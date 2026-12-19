@@ -1,0 +1,119 @@
+-- The grammar of function types.
+from Every.Fixed use closing, extern_word, fn_word, gt, lt, opening, unsafe_word
+from Every.Lists use binder_none, binder_some
+from Every.Tokens use Token, front-shown, past-shown, shown, taken-shown, upcoming-shown
+from Every.Tree use Word, put_abi, put_binder, put_if, text, texts, the
+from Prim.Native.Nat use ◌<◌
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Ast use Ast, Sort, to_many
+from Rattle.syntax.specs.Grammar use any_type, argument as argument_rule
+from Rattle.syntax.specs.Grammar.Types use angle_comma, at_angle_end, fn_input, type as inner_type
+from Rattle.syntax.specs.Lookahead use at_byte, at_list_end, next, same_kind, spelled
+from Rattle.syntax.specs.Notation use Inner, optional, repeat, separator, ◌<·◌
+from Rattle.syntax.types use Lifetime, Quoted
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, map, none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+mod _ (inner : Inner) (inputs tokens rest : List Token) (its : List (Ast Sort.type))
+    (result : Ast (Sort.maybe Sort.type))
+    (reads : repeat MAX_FILE_BYTES
+        (at_list_end (spelled ")"))
+        (fn_input <· separator "," (next ")"))
+        inner
+        (shown inputs)
+      ≡ Some (its, shown (closing ∷ tokens)))
+    (gives_output : optional "->" inner_type inner (shown tokens) ≡ Some (result, shown rest)) where
+  pub plain_function_read :
+      (lifetimes : List (Word Lifetime)) (is_unsafe : Bool) (abi : Option (Word Quoted))
+      → length lifetimes < MAX_FILE_BYTES
+      → any_type inner (
+          shown (
+            put_binder lifetimes
+              (put_if is_unsafe unsafe_word (put_abi abi (fn_word ∷ opening ∷ inputs)))))
+        ≡ Some (Ast.fn_type (texts lifetimes) is_unsafe (map text abi) Ast.nil (to_many its) result,
+            shown rest)
+  unfolding any_type same_kind at_byte
+  plain_function_read [] false None few = simp (upcoming-shown, front-shown, past-shown,
+      taken-shown, binder_none inner (fn_word ∷ opening ∷ inputs) refl, reads, gives_output)
+  plain_function_read [] false (Some word) few = simp (upcoming-shown, front-shown, past-shown,
+      taken-shown, binder_none inner (extern_word ∷ the word ∷ fn_word ∷ opening ∷ inputs) refl,
+      reads, gives_output)
+  plain_function_read [] true None few = simp (upcoming-shown, front-shown, past-shown, taken-shown,
+      binder_none inner (unsafe_word ∷ fn_word ∷ opening ∷ inputs) refl, reads, gives_output)
+  plain_function_read [] true (Some word) few = simp (upcoming-shown, front-shown, past-shown,
+      taken-shown,
+      binder_none inner (unsafe_word ∷ extern_word ∷ the word ∷ fn_word ∷ opening ∷ inputs) refl,
+      reads, gives_output)
+  plain_function_read (first_word ∷ words) false None few = simp (upcoming-shown, front-shown,
+      past-shown, taken-shown, binder_some inner first_word words (fn_word ∷ opening ∷ inputs) few,
+      reads, gives_output)
+  plain_function_read (first_word ∷ words) false (Some word) few = simp (upcoming-shown,
+      front-shown, past-shown, taken-shown,
+      binder_some inner first_word words (extern_word ∷ the word ∷ fn_word ∷ opening ∷ inputs) few,
+      reads, gives_output)
+  plain_function_read (first_word ∷ words) true None few = simp (upcoming-shown, front-shown,
+      past-shown, taken-shown,
+      binder_some inner first_word words (unsafe_word ∷ fn_word ∷ opening ∷ inputs) few, reads,
+      gives_output)
+  plain_function_read (first_word ∷ words) true (Some word) few = simp (upcoming-shown, front-shown,
+      past-shown, taken-shown,
+      binder_some inner first_word words
+        (unsafe_word ∷ extern_word ∷ the word ∷ fn_word ∷ opening ∷ inputs) few,
+      reads, gives_output)
+
+  pub generic_function_read : (levels : List Token) (arguments_read : List (Ast Sort.argument))
+      → repeat MAX_FILE_BYTES at_angle_end (argument_rule <· angle_comma) inner (shown levels)
+        ≡ Some (arguments_read, shown (gt ∷ opening ∷ inputs))
+      → (lifetimes : List (Word Lifetime)) (is_unsafe : Bool) (abi : Option (Word Quoted))
+      → length lifetimes < MAX_FILE_BYTES
+      → any_type inner (
+          shown (
+            put_binder lifetimes
+              (put_if is_unsafe unsafe_word (put_abi abi (fn_word ∷ lt ∷ levels)))))
+        ≡ Some
+            (Ast.fn_type
+                (texts lifetimes)
+                is_unsafe
+                (map text abi)
+                (to_many arguments_read)
+                (to_many its)
+                result,
+              shown rest)
+  unfolding any_type same_kind at_byte
+  generic_function_read levels arguments_read reads_levels [] false None few = simp (upcoming-shown,
+      front-shown, past-shown, taken-shown, binder_none inner (fn_word ∷ lt ∷ levels) refl,
+      reads_levels, reads, gives_output)
+  generic_function_read levels arguments_read reads_levels [] false (Some word) few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_none inner (extern_word ∷ the word ∷ fn_word ∷ lt ∷ levels) refl, reads_levels,
+        reads, gives_output)
+  generic_function_read levels arguments_read reads_levels [] true None few = simp (upcoming-shown,
+      front-shown, past-shown, taken-shown,
+      binder_none inner (unsafe_word ∷ fn_word ∷ lt ∷ levels) refl, reads_levels, reads,
+      gives_output)
+  generic_function_read levels arguments_read reads_levels [] true (Some word) few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_none inner (unsafe_word ∷ extern_word ∷ the word ∷ fn_word ∷ lt ∷ levels) refl,
+        reads_levels, reads, gives_output)
+  generic_function_read levels arguments_read reads_levels (first_word ∷ words) false None few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_some inner first_word words (fn_word ∷ lt ∷ levels) few, reads_levels, reads,
+        gives_output)
+  generic_function_read levels arguments_read reads_levels (first_word ∷ words) false (Some word)
+        few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_some inner first_word words (extern_word ∷ the word ∷ fn_word ∷ lt ∷ levels) few,
+        reads_levels, reads, gives_output)
+  generic_function_read levels arguments_read reads_levels (first_word ∷ words) true None few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_some inner first_word words (unsafe_word ∷ fn_word ∷ lt ∷ levels) few, reads_levels,
+        reads, gives_output)
+  generic_function_read levels arguments_read reads_levels (first_word ∷ words) true (Some word)
+        few =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        binder_some inner first_word words
+          (unsafe_word ∷ extern_word ∷ the word ∷ fn_word ∷ lt ∷ levels) few,
+        reads_levels, reads, gives_output)

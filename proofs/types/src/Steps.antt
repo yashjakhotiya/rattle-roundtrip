@@ -1,0 +1,97 @@
+-- What each test of the lookahead and each reader of a token does at the tokens of a text.
+from Every.Tokens use
+    Token, front-end, front-shown, past-end, past-shown, render, shown, text_of, upcoming-end,
+    upcoming-shown
+from Prim.Native.Nat use ℕ
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Input use front, past, upcoming
+from Rattle.syntax.specs.Lookahead use at, at_byte, same_kind, second_is, token_len
+from Rattle.syntax.specs.Notation use token
+from Rattle.syntax.types use End, token-TokenKind as TokenKind
+from RattleLemmas.Lists use get_or_zero
+from RattleLemmas.Tests use ◌==◌
+from native.List use length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub at-shown : (kind : TokenKind) (token : Token) (rest : List Token)
+    → at kind (shown (token ∷ rest)) ≡ same_kind token.kind kind
+at-shown kind token rest = ap (λ found. same_kind found.0 kind) (upcoming-shown token rest)
+
+pub after-shown : (token : Token) (rest : List Token)
+    → let input = shown (token ∷ rest) in past (token_len input) input ≡ shown rest
+after-shown token rest =
+    ap (λ found. past found.1 (shown (token ∷ rest))) (upcoming-shown token rest)
+    ∙ past-shown token rest
+
+pub second-shown : (kind : TokenKind) (token : Token) (rest : List Token)
+    → second_is kind (shown (token ∷ rest)) ≡ at kind (shown rest)
+unfolding second_is
+second-shown kind token rest = ap (at kind) (after-shown token rest)
+
+pub at_byte-shown : (byte : ℕ) (token : Token) (rest : List Token)
+    → at_byte byte (shown (token ∷ rest)) ≡ token.first == byte
+unfolding at_byte
+at_byte-shown byte token rest = ap (λ text. get_or_zero text 0 == byte) (front-shown token rest)
+
+take-left : (left right : Text) → take (length left) (left ++ right) ≡ left
+take-left [] right = refl
+take-left (it ∷ left) right = ap (◌∷◌ it) (take-left left right)
+
+-- The same, also at the end of a text
+
+abbrev pub first_kind : List Token → TokenKind
+first_kind [] = End
+first_kind (token ∷ rest) = token.kind
+
+abbrev pub second_kind : List Token → TokenKind
+second_kind [] = End
+second_kind (token ∷ rest) = first_kind rest
+
+abbrev pub first_byte : List Token → ℕ
+first_byte [] = 0
+first_byte (token ∷ rest) = token.first
+
+abbrev pub first_text : List Token → Text
+first_text [] = []
+first_text (token ∷ rest) = text_of token
+
+pub at-first : (kind : TokenKind) (tokens : List Token)
+    → at kind (shown tokens) ≡ same_kind (first_kind tokens) kind
+at-first kind [] = ap (λ found. same_kind found.0 kind) upcoming-end
+at-first kind (token ∷ rest) = at-shown kind token rest
+
+pub second-first : (kind : TokenKind) (tokens : List Token)
+    → second_is kind (shown tokens) ≡ same_kind (second_kind tokens) kind
+unfolding second_is
+second-first kind [] = rw (upcoming-end, past-end) (at-first kind [])
+second-first kind (token ∷ rest) = second-shown kind token rest ∙ at-first kind rest
+
+pub at_byte-first :
+    (byte : ℕ) (tokens : List Token) → at_byte byte (shown tokens) ≡ first_byte tokens == byte
+unfolding at_byte
+at_byte-first byte [] = rw front-end refl
+at_byte-first byte (token ∷ rest) = at_byte-shown byte token rest
+
+-- What the tests compute from, at any tokens
+
+pub its-kind : (tokens : List Token) → (upcoming (shown tokens)).0 ≡ first_kind tokens
+its-kind [] = ap (λ found. found.0) upcoming-end
+its-kind (token ∷ rest) = ap (λ found. found.0) (upcoming-shown token rest)
+
+pub its-second : (tokens : List Token)
+    → (upcoming (past (upcoming (shown tokens)).1 (shown tokens))).0 ≡ second_kind tokens
+its-second [] = rw (upcoming-end, past-end) (its-kind [])
+its-second (token ∷ rest) = rw (upcoming-shown token rest, past-shown token rest) (its-kind rest)
+
+pub its-byte : (tokens : List Token) → get_or_zero (front (shown tokens)) 0 ≡ first_byte tokens
+its-byte [] = rw front-end refl
+its-byte (token ∷ rest) = rw (front-shown token rest) refl
+
+pub its-text : (tokens : List Token)
+    → take (upcoming (shown tokens)).1 (front (shown tokens)) ≡ first_text tokens
+its-text [] = rw upcoming-end refl
+its-text (token ∷ rest) =
+    rw (upcoming-shown token rest, front-shown token rest,
+        take-left token.others (b' ' ∷ render rest))
+      refl

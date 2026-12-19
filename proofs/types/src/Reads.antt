@@ -1,0 +1,99 @@
+-- What it means that the grammar reads a tree back, for each kind of tree.
+from Every.Faces use calm
+from Every.Steps use first_kind, second_kind
+from Every.Tokens use Token
+from Every.Tree use
+    Kind, Tree, absolute, applied, arguments, associated_bound, associated_type, captures, dyn,
+    erase, function, generic, generic_applied, gives, impl, inferred, last_bound, lifetime_argument,
+    lifetime_bound, literal_argument, more_arguments, more_bounds, more_segments, more_types,
+    negative_argument, never, next_bound, no_arguments, no_bounds, no_output, no_segments, no_trait,
+    no_types, path_type, plain, pointer, qualified, reference, relative, segments, simple, slice,
+    some_bounds, trait, trait_bound, tuple, type_argument, types
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.specs.Lookahead use same_kind
+from Rattle.syntax.types use Arrow, ColonColon, Lt, OpenParen, Plus, Shl
+from native.List use length
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+unfoldable pub size : {kind : Kind} → Tree kind → ℕ
+size (path_type it) = suc (size it)
+size never = 1
+size inferred = 1
+size (reference _ _ target) = suc (suc (size target))
+size (pointer _ target) = suc (suc (size target))
+size (slice element) = suc (size element)
+size (tuple elements) = suc (size elements)
+size (function lifetimes _ _ levels inputs result) =
+    suc (length lifetimes + size levels + size inputs + size result)
+size (dyn its) = suc (size its)
+size (impl its) = suc (size its)
+size no_types = 1
+size (more_types first rest) = suc (size first + size rest)
+size no_output = 1
+size (gives it) = suc (suc (size it))
+size (simple it) = suc (size it)
+size (qualified ty owner first rest) = suc (size ty + size owner + size first + size rest)
+size no_trait = 1
+size (trait it) = suc (size it)
+size (relative first rest) = suc (size first + size rest)
+size (absolute first rest) = suc (size first + size rest)
+size (plain _) = 1
+size (generic _ first rest) = suc (size first + size rest)
+size (applied _ inputs result) = suc (size inputs + size result)
+size (generic_applied _ levels inputs result) = suc (size levels + size inputs + size result)
+size no_segments = 1
+size (more_segments first rest) = suc (size first + size rest)
+size (type_argument it) = suc (size it)
+size (lifetime_argument _) = 1
+size (literal_argument _) = 1
+size (negative_argument _) = 1
+size (associated_type it ty) = suc (size it + size ty)
+size (associated_bound it its) = suc (size it + size its)
+size no_arguments = 1
+size (more_arguments first rest) = suc (size first + size rest)
+size no_bounds = 1
+size (some_bounds first rest) = suc (size first + size rest)
+size last_bound = 1
+size (next_bound first rest) = suc (size first + size rest)
+size (lifetime_bound _) = 1
+size (captures its) = suc (length its)
+size (trait_bound _ lifetimes it) = suc (length lifetimes + size it)
+
+-- The elements of a tree that is a list
+
+abbrev pub each_type : Tree types → List (Ast Sort.type)
+each_type no_types = []
+each_type (more_types first rest) = erase first ∷ each_type rest
+
+abbrev pub each_argument : Tree arguments → List (Ast Sort.argument)
+each_argument no_arguments = []
+each_argument (more_arguments first rest) = erase first ∷ each_argument rest
+
+abbrev pub each_segment : Tree segments → List (Ast Sort.segment)
+each_segment no_segments = []
+each_segment (more_segments first rest) = erase first ∷ each_segment rest
+
+abbrev pub each_bound : Tree more_bounds → List (Ast Sort.bound)
+each_bound last_bound = []
+each_bound (next_bound first rest) = erase first ∷ each_bound rest
+
+-- What follows
+
+abbrev pub Calm : List Token → Type 0
+Calm rest = calm (first_kind rest) ≡ true
+
+abbrev pub NoPlus : List Token → Type 0
+NoPlus rest = same_kind (first_kind rest) Plus ≡ false
+
+-- The end of a segment of a path.
+unfoldable pub ends_segment : List Token → Bool
+ends_segment rest = not (
+    same_kind (first_kind rest) OpenParen
+    || same_kind (first_kind rest) ColonColon
+      && (same_kind (second_kind rest) Lt || same_kind (second_kind rest) Shl)
+    || same_kind (first_kind rest) Lt
+    || same_kind (first_kind rest) Shl
+    || same_kind (first_kind rest) Arrow)

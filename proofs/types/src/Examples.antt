@@ -1,0 +1,66 @@
+-- The theorem at one type.
+from Every.Scan use scans
+from Every.Theorem use round_trip, type_text
+from Every.Tokens use render
+from Every.Tree use
+    Name, Tree, erase, generic, named, no_arguments, no_segments, path_type, plain, put, reference,
+    relative, segment, simple, simple_path, type, type_argument
+from Prim.Native.Nat use ◌<◌
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Grammar use any_type, parse
+from Rattle.syntax.specs.Input use from_source
+from Rattle.syntax.specs.Tokens use
+    closing_quote, closing_raw, decimal_end, first_token, hash_count, is_wide, is_word_byte,
+    may_be_raw, number_len, punctuation_token, quoted as scan_quoted, raw_string, starts_raw,
+    starts_raw_name, wide_len, word_end, word_token
+from Rattle.syntax.types use Identifier
+from RattleLemmas.Text use codes
+from std.Bool use false, true
+from std.List use [], ◌++◌, ◌∷◌
+from std.Option use none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+vec-one : (rest : Text) → first_token (codes "Vec" ++ (b' ' ∷ rest)) ≡ (Identifier, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote scan_quoted
+    hash_count starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token
+    is_wide wide_len
+vec-one rest = scans _ _
+
+vec : Name
+vec = named (record {
+  first = b'V';
+  others = codes "ec";
+  is_one = vec-one;
+  is_seen = refl;
+  is_no_angle = refl;
+})
+
+t-one : (rest : Text) → first_token (codes "T" ++ (b' ' ∷ rest)) ≡ (Identifier, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote scan_quoted
+    hash_count starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token
+    is_wide wide_len
+t-one rest = scans _ _
+
+t : Name
+t = named (record { first = b'T'; others = []; is_one = t-one; is_seen = refl; is_no_angle = refl })
+
+abbrev one : Tree segment → Tree simple_path
+one it = relative it no_segments
+
+abbrev a_type : Name → Tree type
+a_type name = path_type (simple (one (plain name)))
+
+-- `&mut Vec<T>`
+first_example : Tree type
+first_example =
+    reference None (record { is_pinned = false; is_mutable = true })
+      (path_type (simple (one (generic vec (type_argument (a_type t)) no_arguments))))
+
+first_text : type_text first_example ≡ codes "& mut Vec < T , > "
+unfolding first_example put render vec t
+first_text = refl
+
+first_parses :
+    parse any_type (from_source (codes "& mut Vec < T , > ")) ≡ Some (erase first_example)
+unfolding first_example put render vec t
+first_parses = round_trip first_example omega

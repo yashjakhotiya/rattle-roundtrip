@@ -1,0 +1,96 @@
+-- The loops of the type grammar.
+from Every.Faces use lacks, second_false
+from Every.Fixed use comma, for_word, gt, lt
+from Every.Steps use after-shown, at-first, at-shown
+from Every.Tokens use Token, front-shown, past-shown, shown, taken-shown, upcoming-shown
+from Every.Tree use
+    Captured, Word, borrowed, captured_texts, crate, named, parameter, put_captured, put_words,
+    self_type, self_value, super, texts, the
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Grammar use binder
+from Rattle.syntax.specs.Grammar.Types use angle_comma, at_angle_end
+from Rattle.syntax.specs.Grammar.Words use at_name
+from Rattle.syntax.specs.Input use Input
+from Rattle.syntax.specs.Lookahead use Test, at, at_byte, same_kind, spelled, ◌or◌
+from Rattle.syntax.specs.Notation use Inner, Rule, repeat, separator, token, ◌<·◌
+from Rattle.syntax.types use For, Lifetime
+from RattleLemmas.Tests use ◌==◌
+from native.List use length
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some as Some
+from std.Path use refl, ◌≡◌
+
+mod _ {A : Type 0} (inner : Inner) (stop before : Test) (rule : Rule A) (limit : ℕ) where
+  -- An element, its comma, and the rest.
+  pub element : (tokens more : List Token) (end : Input) (it : A) (others : List A)
+      → stop (shown tokens) ≡ false
+      → rule inner (shown tokens) ≡ Some (it, shown (comma ∷ more))
+      → repeat limit stop (rule <· separator "," before) inner (shown more) ≡ Some (others, end)
+      → repeat (suc limit) stop (rule <· separator "," before) inner (shown tokens)
+        ≡ Some (it ∷ others, end)
+  unfolding repeat same_kind
+  element tokens more end it others goes_on reads rests =
+      rw (goes_on, reads, at-shown (spelled ",") comma more, after-shown comma more, rests) refl
+
+mod _ (inner : Inner) where
+  pub read_lifetimes : (words : List (Word Lifetime)) (limit : ℕ) (rest : List Token)
+      → length words < limit
+      → repeat limit at_angle_end
+          (token (at Lifetime) <· angle_comma)
+          inner
+          (shown (put_words words (gt ∷ rest)))
+        ≡ Some (texts words, shown (gt ∷ rest))
+  unfolding repeat same_kind put_words at_byte
+  read_lifetimes words zero rest few = absurd omega
+  read_lifetimes [] (suc limit) rest few = simp front-shown
+  read_lifetimes (word ∷ words) (suc limit) rest few = simp (upcoming-shown, front-shown,
+      past-shown, taken-shown,
+      second_false (word.first == b'<') (word.first == b'>') word.is_no_angle,
+      read_lifetimes words limit rest omega)
+
+  pub binder_none :
+      (rest : List Token) → lacks For rest → binder inner (shown rest) ≡ Some ([], shown rest)
+  unfolding binder
+  binder_none rest no_for = rw (at-first For rest, no_for) refl
+
+  pub binder_some : (word : Word Lifetime) (words : List (Word Lifetime)) (rest : List Token)
+      → length (word ∷ words) < MAX_FILE_BYTES
+      → binder inner (shown (for_word ∷ lt ∷ the word ∷ comma ∷ put_words words (gt ∷ rest)))
+        ≡ Some (texts (word ∷ words), shown rest)
+  unfolding binder same_kind put_words at_byte
+  binder_some word words rest few =
+      let reads = read_lifetimes (word ∷ words) MAX_FILE_BYTES rest few in
+      simp (upcoming-shown, front-shown, past-shown, reads)
+
+  pub read_captured : (its : List Captured) (limit : ℕ) (rest : List Token)
+      → length its < limit
+      → repeat limit at_angle_end
+          (token (at Lifetime or at_name) <· angle_comma)
+          inner
+          (shown (put_captured its (gt ∷ rest)))
+        ≡ Some (captured_texts its, shown (gt ∷ rest))
+  unfolding repeat same_kind put_captured at_byte
+  read_captured its zero rest few = absurd omega
+  read_captured [] (suc limit) rest few = simp front-shown
+  read_captured (borrowed word ∷ its) (suc limit) rest few = simp (upcoming-shown, front-shown,
+      past-shown, taken-shown,
+      second_false (word.first == b'<') (word.first == b'>') word.is_no_angle,
+      read_captured its limit rest omega)
+  read_captured (parameter (named word) ∷ its) (suc limit) rest few = simp (upcoming-shown,
+      front-shown, past-shown, taken-shown,
+      second_false (word.first == b'<') (word.first == b'>') word.is_no_angle,
+      read_captured its limit rest omega)
+  read_captured (parameter self_value ∷ its) (suc limit) rest few =
+      simp
+        (upcoming-shown, front-shown, past-shown, taken-shown, read_captured its limit rest omega)
+  read_captured (parameter self_type ∷ its) (suc limit) rest few =
+      simp
+        (upcoming-shown, front-shown, past-shown, taken-shown, read_captured its limit rest omega)
+  read_captured (parameter crate ∷ its) (suc limit) rest few =
+      simp
+        (upcoming-shown, front-shown, past-shown, taken-shown, read_captured its limit rest omega)
+  read_captured (parameter super ∷ its) (suc limit) rest few =
+      simp
+        (upcoming-shown, front-shown, past-shown, taken-shown, read_captured its limit rest omega)

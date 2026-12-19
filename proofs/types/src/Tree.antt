@@ -1,0 +1,315 @@
+-- A syntax tree for types that has a text for each of its trees. `erase` gives Rattle's own tree,
+-- and `put` writes the tokens in front of a list of others. It leaves out whatever holds an
+-- expression or a macro call: `[T; n]`, a `{ … }` argument and `m!(…)`.
+from Every.Fixed use
+    amp, arrow, as_word, bang, bracket, closing, colon, colons, comma, const_word, crate_word,
+    dyn_word, end_bracket, equals, extern_word, false_word, fn_word, for_word, gt, impl_word, lt,
+    minus, mut_word, opening, pin_word, plus, question, self_type_word, self_word, star, super_word,
+    true_word, underscore, unsafe_word, use_word
+from Every.Tokens use Token, text_of
+from Prim.Native.Nat use suc, ℕ
+from Rattle.base.specs.Text use Text
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.syntax.specs.Ast use Access, Ast, Sort
+from Rattle.syntax.specs.Grammar.Words use lifetime
+from Rattle.syntax.specs.Notation use token
+from Rattle.syntax.specs.Tokens use first_token
+from Rattle.syntax.types use
+    Identifier, Lifetime, Minus, Number, Quoted, token-TokenKind as TokenKind
+from RattleLemmas.Tests use ◌==◌
+from RattleLemmas.Text use codes
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, map, none as None, some as Some
+from std.Path use ◌≡◌
+
+-- A token of this kind that has many spellings.
+pub record Word (kind : TokenKind) : Type 0 where
+  pub first : ℕ
+  pub others : Text
+  pub is_one :
+      (rest : Text) → first_token (first ∷ others ++ (b' ' ∷ rest)) ≡ (kind, suc (length others))
+  pub is_seen : is_ascii_whitespace first || first == b'/' ≡ false
+  pub is_no_angle : first == b'<' || first == b'>' ≡ false
+
+abbrev pub the : {kind : TokenKind} → Word kind → Token
+the {kind} word = record {
+  kind = kind;
+  first = word.first;
+  others = word.others;
+  is_one = word.is_one;
+  is_seen = word.is_seen;
+}
+
+pub data Name : Type 0 where
+  named : Word Identifier → Name
+  self_value self_type crate super : Name
+
+-- What `use<…>` names.
+pub data Captured : Type 0 where
+  borrowed : Word Lifetime → Captured
+  parameter : Name → Captured
+
+pub data Literal : Type 0 where
+  number : Word Number → Literal
+  quoted : Word Quoted → Literal
+  truth falsity : Literal
+
+pub data Kind : Type 0 where
+  type types output argument arguments segment segments simple_path path as_trait bound
+        more_bounds :
+      Kind
+  bounds : Kind
+
+pub data Tree : Kind → Type 0 where
+  -- types
+  path_type : Tree path → Tree type
+  never inferred : Tree type
+  reference : Option (Word Lifetime) → Access → Tree type → Tree type
+  pointer : (is_mutable : Bool) → Tree type → Tree type
+  slice : Tree type → Tree type
+  tuple : Tree types → Tree type
+  function :
+      List (Word Lifetime)
+      → (is_unsafe : Bool) → Option (Word Quoted)
+      → Tree arguments
+      → Tree types
+      → Tree output
+      → Tree type
+  dyn impl : Tree bounds → Tree type
+  no_types : Tree types
+  more_types : Tree type → Tree types → Tree types
+  no_output : Tree output
+  gives : Tree type → Tree output
+  -- paths
+  simple : Tree simple_path → Tree path
+  qualified : Tree type → Tree as_trait → Tree segment → Tree segments → Tree path
+  no_trait : Tree as_trait
+  trait : Tree simple_path → Tree as_trait
+  relative absolute : Tree segment → Tree segments → Tree simple_path
+  plain : Name → Tree segment
+  generic : Name → Tree argument → Tree arguments → Tree segment
+  applied : Name → Tree types → Tree output → Tree segment
+  generic_applied : Name → Tree arguments → Tree types → Tree output → Tree segment
+  no_segments : Tree segments
+  more_segments : Tree segment → Tree segments → Tree segments
+  -- generic arguments
+  type_argument : Tree type → Tree argument
+  lifetime_argument : Word Lifetime → Tree argument
+  literal_argument : Literal → Tree argument
+  negative_argument : Word Number → Tree argument
+  associated_type : Tree type → Tree type → Tree argument
+  associated_bound : Tree type → Tree bounds → Tree argument
+  no_arguments : Tree arguments
+  more_arguments : Tree argument → Tree arguments → Tree arguments
+  -- bounds
+  no_bounds : Tree bounds
+  some_bounds : Tree bound → Tree more_bounds → Tree bounds
+  last_bound : Tree more_bounds
+  next_bound : Tree bound → Tree more_bounds → Tree more_bounds
+  lifetime_bound : Word Lifetime → Tree bound
+  captures : List Captured → Tree bound
+  trait_bound : (is_optional : Bool) → List (Word Lifetime) → Tree simple_path → Tree bound
+
+-- Rattle's tree
+
+abbrev pub text : {kind : TokenKind} → Word kind → Text
+text word = word.first ∷ word.others
+
+abbrev pub texts : {kind : TokenKind} → List (Word kind) → List Text
+texts [] = []
+texts (word ∷ rest) = text word ∷ texts rest
+
+abbrev pub name_token : Name → Token
+name_token (named word) = the word
+name_token self_value = self_word
+name_token self_type = self_type_word
+name_token crate = crate_word
+name_token super = super_word
+
+abbrev pub captured_token : Captured → Token
+captured_token (borrowed word) = the word
+captured_token (parameter name) = name_token name
+
+abbrev pub captured_texts : List Captured → List Text
+captured_texts [] = []
+captured_texts (it ∷ rest) = text_of (captured_token it) ∷ captured_texts rest
+
+abbrev pub literal_token : Literal → Token
+literal_token (number word) = the word
+literal_token (quoted word) = the word
+literal_token truth = true_word
+literal_token falsity = false_word
+
+abbrev pub sort : Kind → Sort
+sort type = Sort.type
+sort types = Sort.many Sort.type
+sort output = Sort.maybe Sort.type
+sort argument = Sort.argument
+sort arguments = Sort.many Sort.argument
+sort segment = Sort.segment
+sort segments = Sort.many Sort.segment
+sort simple_path = Sort.path
+sort path = Sort.path
+sort as_trait = Sort.maybe Sort.path
+sort bound = Sort.bound
+sort bounds = Sort.many Sort.bound
+sort more_bounds = Sort.many Sort.bound
+
+unfoldable pub erase : {kind : Kind} → Tree kind → Ast (sort kind)
+erase (path_type it) = Ast.named_type (erase it)
+erase never = Ast.never_type
+erase inferred = Ast.inferred_type
+erase (reference lifetime how target) = Ast.reference_type (map text lifetime) how (erase target)
+erase (pointer is_mutable target) = Ast.pointer_type is_mutable (erase target)
+erase (slice element) = Ast.slice_type (erase element)
+erase (tuple elements) = Ast.tuple_type (erase elements)
+erase (function lifetimes is_unsafe abi levels inputs result) =
+    Ast.fn_type (texts lifetimes) is_unsafe (map text abi) (erase levels) (erase inputs)
+      (erase result)
+erase (dyn its) = Ast.dyn_type (erase its)
+erase (impl its) = Ast.impl_type (erase its)
+erase no_types = Ast.nil
+erase (more_types first rest) = Ast.cons (erase first) (erase rest)
+erase no_output = Ast.none
+erase (gives it) = Ast.some (erase it)
+erase (simple it) = erase it
+erase (qualified ty owner first rest) =
+    Ast.qualified_path (erase ty) (erase owner) (Ast.cons (erase first) (erase rest))
+erase no_trait = Ast.none
+erase (trait it) = Ast.some (erase it)
+erase (relative first rest) = Ast.plain_path (Ast.cons (erase first) (erase rest))
+erase (absolute first rest) =
+    Ast.plain_path
+      (Ast.cons (Ast.plain_segment (codes "::") Ast.nil) (Ast.cons (erase first) (erase rest)))
+erase (plain name) = Ast.plain_segment (text_of (name_token name)) Ast.nil
+erase (generic name first rest) =
+    Ast.plain_segment (text_of (name_token name)) (Ast.cons (erase first) (erase rest))
+erase (applied name inputs result) =
+    Ast.fn_segment (text_of (name_token name)) (erase inputs) (erase result)
+erase (generic_applied name levels inputs result) =
+    Ast.level_fn_segment (text_of (name_token name)) (erase levels) (erase inputs) (erase result)
+erase no_segments = Ast.nil
+erase (more_segments first rest) = Ast.cons (erase first) (erase rest)
+erase (type_argument it) = Ast.type_argument (erase it)
+erase (lifetime_argument word) = Ast.lifetime_argument (text word)
+erase (literal_argument it) = Ast.literal_argument (text_of (literal_token it))
+erase (negative_argument word) = Ast.const_argument (Ast.unary Minus (Ast.literal (text word)))
+erase (associated_type (path_type (simple (relative (plain (named word)) no_segments))) ty) =
+    Ast.associated_type (text word) (erase ty)
+erase (associated_type it ty) = Ast.generic_associated_type (erase it) (erase ty)
+erase (associated_bound it its) = Ast.associated_bound (erase it) (erase its)
+erase no_arguments = Ast.nil
+erase (more_arguments first rest) = Ast.cons (erase first) (erase rest)
+erase no_bounds = Ast.nil
+erase (some_bounds first rest) = Ast.cons (erase first) (erase rest)
+erase last_bound = Ast.nil
+erase (next_bound first rest) = Ast.cons (erase first) (erase rest)
+erase (lifetime_bound word) = Ast.lifetime_bound (text word)
+erase (captures its) = Ast.use_bound (captured_texts its)
+erase (trait_bound is_optional lifetimes it) =
+    Ast.trait_bound is_optional (texts lifetimes) (erase it)
+
+-- The tokens
+
+abbrev Put : Type 0
+Put = List Token → List Token
+
+abbrev pub put_maybe : {kind : TokenKind} → Option (Word kind) → Put
+put_maybe None rest = rest
+put_maybe (Some word) rest = the word ∷ rest
+
+abbrev pub put_if : Bool → Token → Put
+put_if true token rest = token ∷ rest
+put_if false token rest = rest
+
+unfoldable pub put_words : {kind : TokenKind} → List (Word kind) → Put
+put_words [] rest = rest
+put_words (word ∷ words) rest = the word ∷ comma ∷ put_words words rest
+
+unfoldable pub put_captured : List Captured → Put
+put_captured [] rest = rest
+put_captured (it ∷ others) rest = captured_token it ∷ comma ∷ put_captured others rest
+
+abbrev pub put_abi : Option (Word Quoted) → Put
+put_abi None rest = rest
+put_abi (Some word) rest = extern_word ∷ the word ∷ rest
+
+abbrev pub put_binder : List (Word Lifetime) → Put
+put_binder [] rest = rest
+put_binder (word ∷ words) rest = for_word ∷ lt ∷ the word ∷ comma ∷ put_words words (gt ∷ rest)
+
+abbrev pub put_access : Access → Put
+put_access it rest = elim it.is_pinned [
+  | true ↦ pin_word ∷ cond it.is_mutable mut_word const_word ∷ rest
+  | false ↦ put_if it.is_mutable mut_word rest
+]
+
+-- A type that would take a `+` after it.
+abbrev pub is_open : Tree type → Bool
+is_open (dyn _) = true
+is_open (impl _) = true
+is_open _ = false
+
+abbrev pub tight : Bool → Put → Put
+tight true put_it rest = opening ∷ put_it (closing ∷ rest)
+tight false put_it rest = put_it rest
+
+-- `<` and `>` around arguments, if there are any.
+abbrev pub angles : Tree arguments → Put → Put
+angles no_arguments put_it rest = rest
+angles _ put_it rest = lt ∷ put_it (gt ∷ rest)
+
+unfoldable pub put : {kind : Kind} → Tree kind → Put
+put (path_type it) rest = put it rest
+put never rest = bang ∷ rest
+put inferred rest = underscore ∷ rest
+put (reference lifetime how target) rest =
+    amp ∷ put_maybe lifetime (put_access how (tight (is_open target) (put target) rest))
+put (pointer is_mutable target) rest =
+    star ∷ cond is_mutable mut_word const_word ∷ tight (is_open target) (put target) rest
+put (slice element) rest = bracket ∷ put element (end_bracket ∷ rest)
+put (tuple elements) rest = opening ∷ put elements (closing ∷ rest)
+put (function lifetimes is_unsafe abi levels inputs result) rest = put_binder lifetimes (
+    put_if is_unsafe unsafe_word (
+      put_abi abi
+        (fn_word ∷ angles levels (put levels) (opening ∷ put inputs (closing ∷ put result rest)))))
+put (dyn its) rest = dyn_word ∷ put its rest
+put (impl its) rest = impl_word ∷ put its rest
+put no_types rest = rest
+put (more_types first others) rest = put first (comma ∷ put others rest)
+put no_output rest = rest
+put (gives it) rest = arrow ∷ opening ∷ put it (closing ∷ rest)
+put (simple it) rest = put it rest
+put (qualified ty owner first others) rest =
+    lt ∷ put ty (put owner (gt ∷ colons ∷ put first (put others rest)))
+put no_trait rest = rest
+put (trait it) rest = as_word ∷ put it rest
+put (relative first others) rest = put first (put others rest)
+put (absolute first others) rest = colons ∷ put first (put others rest)
+put (plain name) rest = name_token name ∷ rest
+put (generic name first others) rest =
+    name_token name ∷ lt ∷ put first (comma ∷ put others (gt ∷ rest))
+put (applied name inputs result) rest =
+    name_token name ∷ opening ∷ put inputs (closing ∷ put result rest)
+put (generic_applied name levels inputs result) rest =
+    name_token name ∷ lt ∷ put levels (gt ∷ opening ∷ put inputs (closing ∷ put result rest))
+put no_segments rest = rest
+put (more_segments first others) rest = colons ∷ put first (put others rest)
+put (type_argument it) rest = put it rest
+put (lifetime_argument word) rest = the word ∷ rest
+put (literal_argument it) rest = literal_token it ∷ rest
+put (negative_argument word) rest = minus ∷ the word ∷ rest
+put (associated_type it ty) rest = put it (equals ∷ put ty rest)
+put (associated_bound it its) rest = put it (colon ∷ put its rest)
+put no_arguments rest = rest
+put (more_arguments first others) rest = put first (comma ∷ put others rest)
+put no_bounds rest = rest
+put (some_bounds first others) rest = put first (put others rest)
+put last_bound rest = rest
+put (next_bound first others) rest = plus ∷ put first (put others rest)
+put (lifetime_bound word) rest = the word ∷ rest
+put (captures its) rest = use_word ∷ lt ∷ put_captured its (gt ∷ rest)
+put (trait_bound is_optional lifetimes it) rest =
+    put_if is_optional question (put_binder lifetimes (put it rest))

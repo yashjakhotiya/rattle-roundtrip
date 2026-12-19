@@ -1,0 +1,431 @@
+-- The tokens that have one spelling.
+from Every.Scan use scans
+from Every.Tokens use Token
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Tokens use
+    closing_quote, closing_raw, decimal_end, first_token, hash_count, is_wide, is_word_byte,
+    may_be_raw, number_len, punctuation_token, quoted, raw_string, starts_raw, starts_raw_name,
+    wide_len, word_end, word_token
+from Rattle.syntax.types use
+    And, Arrow, As, Bang, CloseBracket, CloseParen, Colon, ColonColon, Comma, Const, Crate, Dyn, Eq,
+    Extern, False, Fn, For, Gt, Identifier, Impl, Lt, Minus, Mut, OpenBracket, OpenParen, Plus,
+    Question, SelfType, SelfValue, Star, Super, True, Underscore, Unsafe, Use
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub amp-one : (rest : Text) → first_token (38 ∷ [] ++ (b' ' ∷ rest)) ≡ (And, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+amp-one rest = scans _ _
+
+abbrev pub amp : Token
+amp = record { kind = And; first = 38; others = []; is_one = amp-one; is_seen = refl }
+
+pub lt-one : (rest : Text) → first_token (60 ∷ [] ++ (b' ' ∷ rest)) ≡ (Lt, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+lt-one rest = scans _ _
+
+abbrev pub lt : Token
+lt = record { kind = Lt; first = 60; others = []; is_one = lt-one; is_seen = refl }
+
+pub gt-one : (rest : Text) → first_token (62 ∷ [] ++ (b' ' ∷ rest)) ≡ (Gt, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+gt-one rest = scans _ _
+
+abbrev pub gt : Token
+gt = record { kind = Gt; first = 62; others = []; is_one = gt-one; is_seen = refl }
+
+pub comma-one : (rest : Text) → first_token (44 ∷ [] ++ (b' ' ∷ rest)) ≡ (Comma, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+comma-one rest = scans _ _
+
+abbrev pub comma : Token
+comma = record { kind = Comma; first = 44; others = []; is_one = comma-one; is_seen = refl }
+
+pub opening-one : (rest : Text) → first_token (40 ∷ [] ++ (b' ' ∷ rest)) ≡ (OpenParen, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+opening-one rest = scans _ _
+
+abbrev pub opening : Token
+opening = record { kind = OpenParen; first = 40; others = []; is_one = opening-one; is_seen = refl }
+
+pub closing-one : (rest : Text) → first_token (41 ∷ [] ++ (b' ' ∷ rest)) ≡ (CloseParen, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+closing-one rest = scans _ _
+
+abbrev pub closing : Token
+closing = record {
+  kind = CloseParen;
+  first = 41;
+  others = [];
+  is_one = closing-one;
+  is_seen = refl;
+}
+
+pub star-one : (rest : Text) → first_token (42 ∷ [] ++ (b' ' ∷ rest)) ≡ (Star, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+star-one rest = scans _ _
+
+abbrev pub star : Token
+star = record { kind = Star; first = 42; others = []; is_one = star-one; is_seen = refl }
+
+pub bang-one : (rest : Text) → first_token (33 ∷ [] ++ (b' ' ∷ rest)) ≡ (Bang, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+bang-one rest = scans _ _
+
+abbrev pub bang : Token
+bang = record { kind = Bang; first = 33; others = []; is_one = bang-one; is_seen = refl }
+
+pub underscore-one : (rest : Text) → first_token (95 ∷ [] ++ (b' ' ∷ rest)) ≡ (Underscore, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+underscore-one rest = scans _ _
+
+abbrev pub underscore : Token
+underscore = record {
+  kind = Underscore;
+  first = 95;
+  others = [];
+  is_one = underscore-one;
+  is_seen = refl;
+}
+
+pub bracket-one : (rest : Text) → first_token (91 ∷ [] ++ (b' ' ∷ rest)) ≡ (OpenBracket, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+bracket-one rest = scans _ _
+
+abbrev pub bracket : Token
+bracket = record {
+  kind = OpenBracket;
+  first = 91;
+  others = [];
+  is_one = bracket-one;
+  is_seen = refl;
+}
+
+pub end_bracket-one : (rest : Text) → first_token (93 ∷ [] ++ (b' ' ∷ rest)) ≡ (CloseBracket, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+end_bracket-one rest = scans _ _
+
+abbrev pub end_bracket : Token
+end_bracket = record {
+  kind = CloseBracket;
+  first = 93;
+  others = [];
+  is_one = end_bracket-one;
+  is_seen = refl;
+}
+
+pub equals-one : (rest : Text) → first_token (61 ∷ [] ++ (b' ' ∷ rest)) ≡ (Eq, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+equals-one rest = scans _ _
+
+abbrev pub equals : Token
+equals = record { kind = Eq; first = 61; others = []; is_one = equals-one; is_seen = refl }
+
+pub colon-one : (rest : Text) → first_token (58 ∷ [] ++ (b' ' ∷ rest)) ≡ (Colon, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+colon-one rest = scans _ _
+
+abbrev pub colon : Token
+colon = record { kind = Colon; first = 58; others = []; is_one = colon-one; is_seen = refl }
+
+pub colons-one : (rest : Text) → first_token (58 ∷ [ 58 ] ++ (b' ' ∷ rest)) ≡ (ColonColon, 2)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+colons-one rest = scans _ _
+
+abbrev pub colons : Token
+colons = record {
+  kind = ColonColon;
+  first = 58;
+  others = [ 58 ];
+  is_one = colons-one;
+  is_seen = refl;
+}
+
+pub arrow-one : (rest : Text) → first_token (45 ∷ [ 62 ] ++ (b' ' ∷ rest)) ≡ (Arrow, 2)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+arrow-one rest = scans _ _
+
+abbrev pub arrow : Token
+arrow = record { kind = Arrow; first = 45; others = [ 62 ]; is_one = arrow-one; is_seen = refl }
+
+pub plus-one : (rest : Text) → first_token (43 ∷ [] ++ (b' ' ∷ rest)) ≡ (Plus, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+plus-one rest = scans _ _
+
+abbrev pub plus : Token
+plus = record { kind = Plus; first = 43; others = []; is_one = plus-one; is_seen = refl }
+
+pub question-one : (rest : Text) → first_token (63 ∷ [] ++ (b' ' ∷ rest)) ≡ (Question, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+question-one rest = scans _ _
+
+abbrev pub question : Token
+question = record {
+  kind = Question;
+  first = 63;
+  others = [];
+  is_one = question-one;
+  is_seen = refl;
+}
+
+pub minus-one : (rest : Text) → first_token (45 ∷ [] ++ (b' ' ∷ rest)) ≡ (Minus, 1)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+minus-one rest = scans _ _
+
+abbrev pub minus : Token
+minus = record { kind = Minus; first = 45; others = []; is_one = minus-one; is_seen = refl }
+
+pub mut_word-one : (rest : Text) → first_token (109 ∷ [ 117, 116 ] ++ (b' ' ∷ rest)) ≡ (Mut, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+mut_word-one rest = scans _ _
+
+abbrev pub mut_word : Token
+mut_word = record {
+  kind = Mut;
+  first = 109;
+  others = [ 117, 116 ];
+  is_one = mut_word-one;
+  is_seen = refl;
+}
+
+pub const_word-one :
+    (rest : Text) → first_token (99 ∷ [ 111, 110, 115, 116 ] ++ (b' ' ∷ rest)) ≡ (Const, 5)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+const_word-one rest = scans _ _
+
+abbrev pub const_word : Token
+const_word = record {
+  kind = Const;
+  first = 99;
+  others = [ 111, 110, 115, 116 ];
+  is_one = const_word-one;
+  is_seen = refl;
+}
+
+pub dyn_word-one : (rest : Text) → first_token (100 ∷ [ 121, 110 ] ++ (b' ' ∷ rest)) ≡ (Dyn, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+dyn_word-one rest = scans _ _
+
+abbrev pub dyn_word : Token
+dyn_word = record {
+  kind = Dyn;
+  first = 100;
+  others = [ 121, 110 ];
+  is_one = dyn_word-one;
+  is_seen = refl;
+}
+
+pub impl_word-one :
+    (rest : Text) → first_token (105 ∷ [ 109, 112, 108 ] ++ (b' ' ∷ rest)) ≡ (Impl, 4)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+impl_word-one rest = scans _ _
+
+abbrev pub impl_word : Token
+impl_word = record {
+  kind = Impl;
+  first = 105;
+  others = [ 109, 112, 108 ];
+  is_one = impl_word-one;
+  is_seen = refl;
+}
+
+pub fn_word-one : (rest : Text) → first_token (102 ∷ [ 110 ] ++ (b' ' ∷ rest)) ≡ (Fn, 2)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+fn_word-one rest = scans _ _
+
+abbrev pub fn_word : Token
+fn_word = record { kind = Fn; first = 102; others = [ 110 ]; is_one = fn_word-one; is_seen = refl }
+
+pub unsafe_word-one :
+    (rest : Text) → first_token (117 ∷ [ 110, 115, 97, 102, 101 ] ++ (b' ' ∷ rest)) ≡ (Unsafe, 6)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+unsafe_word-one rest = scans _ _
+
+abbrev pub unsafe_word : Token
+unsafe_word = record {
+  kind = Unsafe;
+  first = 117;
+  others = [ 110, 115, 97, 102, 101 ];
+  is_one = unsafe_word-one;
+  is_seen = refl;
+}
+
+pub extern_word-one :
+    (rest : Text) → first_token (101 ∷ [ 120, 116, 101, 114, 110 ] ++ (b' ' ∷ rest)) ≡ (Extern, 6)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+extern_word-one rest = scans _ _
+
+abbrev pub extern_word : Token
+extern_word = record {
+  kind = Extern;
+  first = 101;
+  others = [ 120, 116, 101, 114, 110 ];
+  is_one = extern_word-one;
+  is_seen = refl;
+}
+
+pub for_word-one : (rest : Text) → first_token (102 ∷ [ 111, 114 ] ++ (b' ' ∷ rest)) ≡ (For, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+for_word-one rest = scans _ _
+
+abbrev pub for_word : Token
+for_word = record {
+  kind = For;
+  first = 102;
+  others = [ 111, 114 ];
+  is_one = for_word-one;
+  is_seen = refl;
+}
+
+pub as_word-one : (rest : Text) → first_token (97 ∷ [ 115 ] ++ (b' ' ∷ rest)) ≡ (As, 2)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+as_word-one rest = scans _ _
+
+abbrev pub as_word : Token
+as_word = record { kind = As; first = 97; others = [ 115 ]; is_one = as_word-one; is_seen = refl }
+
+pub use_word-one : (rest : Text) → first_token (117 ∷ [ 115, 101 ] ++ (b' ' ∷ rest)) ≡ (Use, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+use_word-one rest = scans _ _
+
+abbrev pub use_word : Token
+use_word = record {
+  kind = Use;
+  first = 117;
+  others = [ 115, 101 ];
+  is_one = use_word-one;
+  is_seen = refl;
+}
+
+pub true_word-one :
+    (rest : Text) → first_token (116 ∷ [ 114, 117, 101 ] ++ (b' ' ∷ rest)) ≡ (True, 4)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+true_word-one rest = scans _ _
+
+abbrev pub true_word : Token
+true_word = record {
+  kind = True;
+  first = 116;
+  others = [ 114, 117, 101 ];
+  is_one = true_word-one;
+  is_seen = refl;
+}
+
+pub false_word-one :
+    (rest : Text) → first_token (102 ∷ [ 97, 108, 115, 101 ] ++ (b' ' ∷ rest)) ≡ (False, 5)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+false_word-one rest = scans _ _
+
+abbrev pub false_word : Token
+false_word = record {
+  kind = False;
+  first = 102;
+  others = [ 97, 108, 115, 101 ];
+  is_one = false_word-one;
+  is_seen = refl;
+}
+
+pub pin_word-one :
+    (rest : Text) → first_token (112 ∷ [ 105, 110 ] ++ (b' ' ∷ rest)) ≡ (Identifier, 3)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+pin_word-one rest = scans _ _
+
+abbrev pub pin_word : Token
+pin_word = record {
+  kind = Identifier;
+  first = 112;
+  others = [ 105, 110 ];
+  is_one = pin_word-one;
+  is_seen = refl;
+}
+
+pub self_word-one :
+    (rest : Text) → first_token (115 ∷ [ 101, 108, 102 ] ++ (b' ' ∷ rest)) ≡ (SelfValue, 4)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+self_word-one rest = scans _ _
+
+abbrev pub self_word : Token
+self_word = record {
+  kind = SelfValue;
+  first = 115;
+  others = [ 101, 108, 102 ];
+  is_one = self_word-one;
+  is_seen = refl;
+}
+
+pub self_type_word-one :
+    (rest : Text) → first_token (83 ∷ [ 101, 108, 102 ] ++ (b' ' ∷ rest)) ≡ (SelfType, 4)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+self_type_word-one rest = scans _ _
+
+abbrev pub self_type_word : Token
+self_type_word = record {
+  kind = SelfType;
+  first = 83;
+  others = [ 101, 108, 102 ];
+  is_one = self_type_word-one;
+  is_seen = refl;
+}
+
+pub crate_word-one :
+    (rest : Text) → first_token (99 ∷ [ 114, 97, 116, 101 ] ++ (b' ' ∷ rest)) ≡ (Crate, 5)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+crate_word-one rest = scans _ _
+
+abbrev pub crate_word : Token
+crate_word = record {
+  kind = Crate;
+  first = 99;
+  others = [ 114, 97, 116, 101 ];
+  is_one = crate_word-one;
+  is_seen = refl;
+}
+
+pub super_word-one :
+    (rest : Text) → first_token (115 ∷ [ 117, 112, 101, 114 ] ++ (b' ' ∷ rest)) ≡ (Super, 5)
+unfolding is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+    starts_raw closing_raw raw_string may_be_raw starts_raw_name punctuation_token is_wide wide_len
+super_word-one rest = scans _ _
+
+abbrev pub super_word : Token
+super_word = record {
+  kind = Super;
+  first = 115;
+  others = [ 117, 112, 101, 114 ];
+  is_one = super_word-one;
+  is_seen = refl;
+}

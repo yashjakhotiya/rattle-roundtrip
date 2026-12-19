@@ -1,0 +1,405 @@
+-- Rattle's grammar reads back every type, whatever its size.
+from Every.Arguments use
+    MoreBounds, associated_bound_read, associated_type_read, calm_no_bound, captures_read,
+    generic_associated_type_read, last_bound_read, lifetime_argument_read, lifetime_bound_read,
+    literal_argument_read, negative_argument_read, next_bound_read, no_bounds_read,
+    some_bounds_read, trait_bound_read, trait_read, type_argument_read
+from Every.Faces use Face, calm, face, face_starts, lacks, opener, opens, quiet_pin
+from Every.Fixed use closing, colon, colons, comma, end_bracket, equals, gt, opening
+from Every.Functions use generic_function_read, plain_function_read
+from Every.Lists use element
+from Every.Paths use
+    absolute_read, applied_read, generic_applied_read, generic_read, more_segments_read,
+    name_is_name, no_arrow, no_output_read, no_segments_read, no_trait_read, output_read,
+    plain_read, qualified_read, relative_read, some_trait_read
+from Every.Reads use
+    Calm, NoPlus, each_argument, each_bound, each_segment, each_type, ends_segment, size
+from Every.Rules use closed, repeat_end
+from Every.Shapes use
+    Assigned, angles_end, argument_goes_on, assigned, bound_starts, calm_no_arrow, calm_no_bang,
+    calm_no_colons, fn_input_read, list_ends, more_calm, no_assignment, no_input_name, one_word,
+    other, owner_calm, owner_no_plus, path_starts, segment_is_name, segment_no_angle, segments_end,
+    trait_starts, type_goes_on
+from Every.Tokens use Token, shown
+from Every.Tree use
+    Kind, Tree, absolute, applied, argument, arguments, as_trait, associated_bound, associated_type,
+    bound, bounds, captures, dyn, erase, function, generic, generic_applied, gives, impl, inferred,
+    is_open, last_bound, lifetime_argument, lifetime_bound, literal_argument, more_arguments,
+    more_bounds, more_segments, more_types, name_token, negative_argument, never, next_bound,
+    no_arguments, no_bounds, no_output, no_segments, no_trait, no_types, output, path, path_type,
+    plain, pointer, put, qualified, reference, relative, segment, segments, simple, simple_path,
+    slice, some_bounds, tight, trait, trait_bound, tuple, type, type_argument, types
+from Every.Types use
+    read_dyn, read_impl, read_inferred, read_never, read_parens, read_path, read_pointer,
+    read_shared, read_slice, read_tuple, read_unit
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Ast use Ast, to_many
+from Rattle.syntax.specs.Grammar use
+    any_type, argument as argument_rule, bound as bound_rule, bounds as bounds_rule,
+    path as path_rule, within
+from Rattle.syntax.specs.Grammar.Types use
+    angle_comma, at_angle_end, fn_input, segment as segment_rule, trait as inner_trait,
+    type as inner_type
+from Rattle.syntax.specs.Lookahead use at_byte, at_list_end, next, non, same_kind, spelled
+from Rattle.syntax.specs.Notation use any_token, just, optional, repeat, separator, ◌<·◌, ◌·◌
+from Rattle.syntax.types use Arrow
+from std.Bool use Bool, false, true
+from std.List use List, ◌∷◌
+from std.Option use some as Some
+from std.Path use ap, refl, ◌≡◌
+
+-- For each kind of tree: the rule that reads it, with loops that may run at most `limit` times.
+unfoldable pub Reads : {kind : Kind} → Tree kind → (depth limit : ℕ) → List Token → Type 0
+Reads {kind = type} it depth limit rest =
+    Calm rest
+    → (is_open it ≡ true → NoPlus rest)
+    → any_type (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = types} its depth limit rest =
+    (repeat limit (at_list_end (spelled ")")) (inner_type <· separator "," (next ")"))
+        (within depth) (shown (put its (closing ∷ rest)))
+      ≡ Some (each_type its, shown (closing ∷ rest)))
+    × (repeat limit (at_list_end (spelled ")")) (fn_input <· separator "," (next ")"))
+          (within depth) (shown (put its (closing ∷ rest)))
+        ≡ Some (each_type its, shown (closing ∷ rest)))
+Reads {kind = output} it depth limit rest =
+    lacks Arrow rest
+    → optional "->" inner_type (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = argument} it depth limit rest =
+    argument_rule (within depth) (shown (put it (comma ∷ rest)))
+    ≡ Some (erase it, shown (comma ∷ rest))
+Reads {kind = arguments} its depth limit rest =
+    repeat limit at_angle_end (argument_rule <· angle_comma) (within depth)
+      (shown (put its (gt ∷ rest)))
+    ≡ Some (each_argument its, shown (gt ∷ rest))
+Reads {kind = segment} it depth limit rest =
+    ends_segment rest ≡ true
+    → segment_rule true (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = segments} its depth limit rest =
+    Calm rest
+    → repeat limit (non (next "::")) (just <· any_token · segment_rule true) (within depth)
+        (shown (put its rest))
+      ≡ Some (each_segment its, shown rest)
+Reads {kind = simple_path} it depth limit rest =
+    Calm rest → path_rule true (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = path} it depth limit rest =
+    Calm rest → path_rule true (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = as_trait} it depth limit rest =
+    optional "as" inner_trait (within depth) (shown (put it (gt ∷ rest)))
+    ≡ Some (erase it, shown (gt ∷ rest))
+Reads {kind = bound} it depth limit rest =
+    Calm rest → bound_rule (within depth) (shown (put it rest)) ≡ Some (erase it, shown rest)
+Reads {kind = bounds} its depth limit rest =
+    Calm rest
+    → NoPlus rest
+    → bounds_rule (within depth) (shown (put its rest)) ≡ Some (erase its, shown rest)
+Reads {kind = more_bounds} its depth limit rest =
+    Calm rest → NoPlus rest → MoreBounds (within depth) limit (put its rest) (each_bound its) rest
+
+-- The lists
+
+types_erase : (its : Tree types) → to_many (each_type its) ≡ erase its
+unfolding erase
+types_erase no_types = refl
+types_erase (more_types it others) = ap (Ast.cons (erase it)) (types_erase others)
+
+arguments_erase : (its : Tree arguments) → to_many (each_argument its) ≡ erase its
+unfolding erase
+arguments_erase no_arguments = refl
+arguments_erase (more_arguments it others) = ap (Ast.cons (erase it)) (arguments_erase others)
+
+segments_erase : (its : Tree segments) → to_many (each_segment its) ≡ erase its
+unfolding erase
+segments_erase no_segments = refl
+segments_erase (more_segments it others) = ap (Ast.cons (erase it)) (segments_erase others)
+
+bounds_erase : (its : Tree more_bounds) → to_many (each_bound its) ≡ erase its
+unfolding erase
+bounds_erase last_bound = refl
+bounds_erase (next_bound it others) = ap (Ast.cons (erase it)) (bounds_erase others)
+
+-- A type that may stand in parentheses
+
+tight_face : (it : Tree type) (rest : List Token) → Face rest (tight (is_open it) (put it) rest)
+unfolding opener same_kind
+tight_face it rest = go (is_open it)
+  where
+    go : (wide : Bool) → Face rest (tight wide (put it) rest)
+    go true = opens opening _ refl
+    go false = face it rest
+
+tight_read : (it : Tree type) (depth : ℕ) (rest : List Token)
+    → any_type (within depth) (shown (put it (closing ∷ rest)))
+      ≡ Some (erase it, shown (closing ∷ rest))
+    → (is_open it ≡ false
+        → any_type (within (suc depth)) (shown (put it rest)) ≡ Some (erase it, shown rest))
+    → any_type (within (suc depth)) (shown (tight (is_open it) (put it) rest))
+      ≡ Some (erase it, shown rest)
+unfolding within
+tight_read it depth rest inside outside = go (is_open it) refl
+  where
+    go : (wide : Bool)
+        → is_open it ≡ wide
+        → any_type (within (suc depth)) (shown (tight wide (put it) rest))
+          ≡ Some (erase it, shown rest)
+    go true _ =
+        read_parens (within (suc depth)) (put it (closing ∷ rest)) (closing ∷ rest) (erase it)
+          inside rest (face_starts (face it (closing ∷ rest))) refl
+    go false closed = outside closed
+
+associated_read : (it ty : Tree type) (depth : ℕ) (rest : List Token)
+    → Assigned it
+    → any_type (within depth) (shown (put it (equals ∷ put ty rest)))
+      ≡ Some (erase it, shown (equals ∷ put ty rest))
+    → any_type (within depth) (shown (put ty rest)) ≡ Some (erase ty, shown rest)
+    → argument_rule (within (suc depth)) (shown (put it (equals ∷ put ty rest)))
+      ≡ Some (erase (associated_type it ty), shown rest)
+unfolding within put erase
+associated_read _ ty depth rest (one_word word) reads_it reads_ty =
+    associated_type_read (within (suc depth)) (put ty rest) rest (erase ty) reads_ty word
+associated_read _ ty depth rest (other it no_word erases) reads_it reads_ty =
+    let after = equals ∷ put ty rest in
+    rw (erases ty) (
+      generic_associated_type_read (within (suc depth)) (put it after) after (erase it) reads_it
+        (face_starts (face it after)) (no_word after) (put ty rest) rest (erase ty) refl reads_ty)
+
+never_both : {A : Type 0} {wide : Bool} → wide ≡ true → wide ≡ false → A
+never_both is_open is_closed = absurd grind_qf
+
+pub reads : {kind : Kind} (it : Tree kind) (depth limit : ℕ) (rest : List Token)
+    → size it ≤ depth
+    → size it ≤ limit
+    → size it < MAX_FILE_BYTES
+    → Reads it depth limit rest
+unfolding Reads put erase size calm same_kind within
+reads (path_type it) depth limit rest deep long small = λ quiet alone.
+    read_path (within depth) (put it rest) rest (erase it) (path_starts it rest)
+      (calm_no_bang rest quiet) (reads it depth limit rest omega omega omega quiet)
+reads never depth limit rest deep long small = λ quiet alone. read_never (within depth) rest
+reads inferred depth limit rest deep long small = λ quiet alone. read_inferred (within depth) rest
+reads (reference region how target) zero limit rest deep long small = absurd omega
+reads (reference region how target) (suc zero) limit rest deep long small = absurd omega
+reads (reference region how target) (suc (suc depth)) limit rest deep long small = λ quiet alone.
+    read_shared (within (suc (suc depth))) (tight (is_open target) (put target) rest) rest
+      (erase target)
+      (tight_read target depth rest
+        (reads target depth limit (closing ∷ rest) omega omega omega refl λ _. refl)
+        λ closed.
+          reads target (suc depth) limit rest omega omega omega quiet
+            λ wide. never_both wide closed)
+      region how (face_starts (tight_face target rest))
+      (quiet_pin rest _ quiet (tight_face target rest))
+reads (pointer is_mutable target) zero limit rest deep long small = absurd omega
+reads (pointer is_mutable target) (suc zero) limit rest deep long small = absurd omega
+reads (pointer is_mutable target) (suc (suc depth)) limit rest deep long small = λ quiet alone.
+    read_pointer (within (suc (suc depth))) (tight (is_open target) (put target) rest) rest
+      (erase target)
+      (tight_read target depth rest
+        (reads target depth limit (closing ∷ rest) omega omega omega refl λ _. refl)
+        λ closed.
+          reads target (suc depth) limit rest omega omega omega quiet
+            λ wide. never_both wide closed)
+      is_mutable
+reads (slice element) zero limit rest deep long small = absurd omega
+reads (slice element) (suc depth) limit rest deep long small = λ quiet alone.
+    read_slice (within (suc depth)) (put element (end_bracket ∷ rest)) (end_bracket ∷ rest)
+      (erase element)
+      (reads element depth limit (end_bracket ∷ rest) omega omega omega refl λ _. refl) rest refl
+reads (tuple no_types) depth limit rest deep long small =
+    λ quiet alone. read_unit (within depth) rest
+reads (tuple (more_types it others)) zero limit rest deep long small = absurd omega
+reads (tuple (more_types it others)) (suc depth) limit rest deep long small = λ quiet alone.
+    let more = put others (closing ∷ rest) in
+    rw (← types_erase others) (
+      read_tuple (within (suc depth)) (put it (comma ∷ more)) (comma ∷ more) (erase it)
+        (reads it depth limit (comma ∷ more) omega omega omega refl λ _. refl) more rest
+        (each_type others) (face_starts (face it (comma ∷ more))) refl
+        (reads others (suc depth) MAX_FILE_BYTES rest omega omega omega).0)
+reads (function lifetimes is_unsafe abi no_arguments inputs result) depth limit rest deep long
+      small =
+    λ quiet alone. rw (← types_erase inputs) (
+      plain_function_read (within depth) (put inputs (closing ∷ put result rest)) (put result rest)
+        rest (each_type inputs) (erase result)
+        (reads inputs depth MAX_FILE_BYTES (put result rest) omega omega omega).1
+        (reads result depth limit rest omega omega omega (calm_no_arrow rest quiet)) lifetimes
+        is_unsafe abi omega)
+reads (function lifetimes is_unsafe abi (more_arguments level levels) inputs result) depth limit
+      rest deep long small =
+    λ quiet alone.
+      let after = opening ∷ put inputs (closing ∷ put result rest) in
+      rw (← types_erase inputs, ← arguments_erase levels)
+        (generic_function_read (within depth) (put inputs (closing ∷ put result rest))
+          (put result rest) rest (each_type inputs) (erase result)
+          (reads inputs depth MAX_FILE_BYTES (put result rest) omega omega omega).1
+          (reads result depth limit rest omega omega omega (calm_no_arrow rest quiet))
+          (put level (comma ∷ put levels (gt ∷ after)))
+          (each_argument (more_arguments level levels))
+          (reads (more_arguments level levels) depth MAX_FILE_BYTES after omega omega omega)
+          lifetimes is_unsafe abi omega)
+reads (dyn its) depth limit rest deep long small = λ quiet alone.
+    read_dyn (within depth) (put its rest) rest (erase its)
+      (reads its depth limit rest omega omega omega quiet (alone refl))
+reads (impl its) depth limit rest deep long small = λ quiet alone.
+    read_impl (within depth) (put its rest) rest (erase its)
+      (reads its depth limit rest omega omega omega quiet (alone refl))
+reads no_types depth zero rest deep long small = absurd omega
+reads no_types depth (suc limit) rest deep long small =
+    (repeat_end (list_ends rest), repeat_end (list_ends rest))
+reads (more_types it others) zero limit rest deep long small = absurd omega
+reads (more_types it others) (suc depth) zero rest deep long small = absurd omega
+reads (more_types it others) (suc depth) (suc limit) rest deep long small =
+    (element (within (suc depth)) (at_list_end (spelled ")")) (next ")") inner_type limit
+        (put it (comma ∷ put others (closing ∷ rest))) (put others (closing ∷ rest))
+        (shown (closing ∷ rest)) (erase it) (each_type others)
+        (type_goes_on it (comma ∷ put others (closing ∷ rest)))
+        (reads it depth limit (comma ∷ put others (closing ∷ rest)) omega omega omega refl
+          λ _. refl)
+        (reads others (suc depth) limit rest omega omega omega).0,
+      element (within (suc depth)) (at_list_end (spelled ")")) (next ")") fn_input limit
+        (put it (comma ∷ put others (closing ∷ rest))) (put others (closing ∷ rest))
+        (shown (closing ∷ rest)) (erase it) (each_type others)
+        (type_goes_on it (comma ∷ put others (closing ∷ rest)))
+        (fn_input_read (within (suc depth)) (put it (comma ∷ put others (closing ∷ rest)))
+          (comma ∷ put others (closing ∷ rest)) (erase it)
+          (no_input_name refl (face it (comma ∷ put others (closing ∷ rest))))
+          (reads it depth limit (comma ∷ put others (closing ∷ rest)) omega omega omega refl
+            λ _. refl))
+        (reads others (suc depth) limit rest omega omega omega).1)
+reads no_output depth limit rest deep long small =
+    λ no_arrow. no_output_read (within depth) rest no_arrow
+reads (gives it) zero limit rest deep long small = absurd omega
+reads (gives it) (suc zero) limit rest deep long small = absurd omega
+reads (gives it) (suc (suc depth)) limit rest deep long small = λ no_arrow.
+    output_read (within (suc (suc depth))) (opening ∷ put it (closing ∷ rest)) rest (erase it) (
+      read_parens (within (suc depth)) (put it (closing ∷ rest)) (closing ∷ rest) (erase it)
+        (reads it depth limit (closing ∷ rest) omega omega omega refl λ _. refl) rest
+        (face_starts (face it (closing ∷ rest))) refl)
+reads (type_argument it) zero limit rest deep long small = absurd omega
+reads (type_argument it) (suc depth) limit rest deep long small =
+    type_argument_read (within (suc depth)) (put it (comma ∷ rest)) (comma ∷ rest) (erase it)
+      (reads it depth limit (comma ∷ rest) omega omega omega refl λ _. refl)
+      (face_starts (face it (comma ∷ rest))) (no_assignment refl (face it (comma ∷ rest))) refl refl
+reads (lifetime_argument word) depth limit rest deep long small =
+    lifetime_argument_read (within depth) word (comma ∷ rest)
+reads (literal_argument it) depth limit rest deep long small =
+    literal_argument_read (within depth) it (comma ∷ rest)
+reads (negative_argument word) depth limit rest deep long small =
+    negative_argument_read (within depth) word (comma ∷ rest)
+reads (associated_type it ty) zero limit rest deep long small = absurd omega
+reads (associated_type it ty) (suc depth) limit rest deep long small =
+    associated_read it ty depth (comma ∷ rest) (assigned it)
+      (reads it depth limit (equals ∷ put ty (comma ∷ rest)) omega omega omega refl λ _. refl)
+      (reads ty depth limit (comma ∷ rest) omega omega omega refl λ _. refl)
+reads (associated_bound it its) zero limit rest deep long small = absurd omega
+reads (associated_bound it its) (suc depth) limit rest deep long small =
+    let after = colon ∷ put its (comma ∷ rest) in
+    associated_bound_read (within (suc depth)) (put it after) after (erase it)
+      (reads it depth limit after omega omega omega refl λ _. refl) (face_starts (face it after))
+      (no_assignment refl (face it after)) (put its (comma ∷ rest)) (comma ∷ rest) (erase its) refl
+      (reads its (suc depth) limit (comma ∷ rest) omega omega omega refl refl)
+reads no_arguments depth zero rest deep long small = absurd omega
+reads no_arguments depth (suc limit) rest deep long small = repeat_end (angles_end rest)
+reads (more_arguments it others) depth zero rest deep long small = absurd omega
+reads (more_arguments it others) depth (suc limit) rest deep long small =
+    let more = put others (gt ∷ rest) in
+    element (within depth) at_angle_end (at_byte b'>') argument_rule limit (put it (comma ∷ more))
+      more (shown (gt ∷ rest)) (erase it) (each_argument others)
+      (argument_goes_on it (comma ∷ more)) (reads it depth limit more omega omega omega)
+      (reads others depth limit rest omega omega omega)
+reads (plain name) depth limit rest deep long small =
+    λ ends. plain_read (within depth) (name_token name) (name_is_name name) rest ends
+reads (generic name it others) depth limit rest deep long small = λ ends.
+    rw (← arguments_erase others) (
+      generic_read (within depth) (name_token name) (name_is_name name) rest
+        (put it (comma ∷ put others (gt ∷ rest))) rest (erase it ∷ each_argument others)
+        (element (within depth) at_angle_end (at_byte b'>') argument_rule (MAX_FILE_BYTES - 1)
+          (put it (comma ∷ put others (gt ∷ rest))) (put others (gt ∷ rest)) (shown (gt ∷ rest))
+          (erase it) (each_argument others) (argument_goes_on it (comma ∷ put others (gt ∷ rest)))
+          (reads it depth limit (put others (gt ∷ rest)) omega omega omega)
+          (reads others depth (MAX_FILE_BYTES - 1) rest omega omega omega))
+        refl ends)
+reads (applied name inputs result) depth limit rest deep long small = λ ends.
+    rw (← types_erase inputs) (
+      applied_read (within depth) (name_token name) (name_is_name name) rest (put result rest)
+        (erase result) (reads result depth limit rest omega omega omega (no_arrow rest ends))
+        (put inputs (closing ∷ put result rest)) (each_type inputs)
+        (reads inputs depth MAX_FILE_BYTES (put result rest) omega omega omega).0)
+reads (generic_applied name levels inputs result) depth limit rest deep long small = λ ends.
+    let after = opening ∷ put inputs (closing ∷ put result rest) in
+    rw (← types_erase inputs, ← arguments_erase levels)
+      (generic_applied_read (within depth) (name_token name) (name_is_name name) rest
+        (put levels (gt ∷ after)) after (each_argument levels)
+        (reads levels depth MAX_FILE_BYTES after omega omega omega)
+        (put inputs (closing ∷ put result rest)) (put result rest) (each_type inputs) (erase result)
+        refl (reads inputs depth MAX_FILE_BYTES (put result rest) omega omega omega).0
+        (reads result depth limit rest omega omega omega (no_arrow rest ends)))
+reads no_segments depth zero rest deep long small = absurd omega
+reads no_segments depth (suc limit) rest deep long small =
+    λ quiet. no_segments_read (within depth) limit rest (calm_no_colons rest quiet)
+reads (more_segments it others) depth zero rest deep long small = absurd omega
+reads (more_segments it others) depth (suc limit) rest deep long small = λ quiet.
+    more_segments_read (within depth) limit (put it (put others rest)) (put others rest) rest
+      (erase it) (each_segment others)
+      (reads it depth limit (put others rest) omega omega omega (segments_end others rest quiet))
+      (reads others depth limit rest omega omega omega quiet)
+reads (relative it others) depth limit rest deep long small = λ quiet.
+    rw (← segments_erase others) (
+      relative_read (within depth) (put it (put others rest)) (put others rest) rest (erase it)
+        (each_segment others)
+        (reads it depth limit (put others rest) omega omega omega (segments_end others rest quiet))
+        (reads others depth MAX_FILE_BYTES rest omega omega omega quiet)
+        (segment_is_name it (put others rest)) (segment_no_angle it (put others rest)))
+reads (absolute it others) depth limit rest deep long small = λ quiet.
+    rw (← segments_erase others) (
+      absolute_read (within depth) (put it (put others rest)) (put others rest) rest (erase it)
+        (each_segment others)
+        (reads it depth limit (put others rest) omega omega omega (segments_end others rest quiet))
+        (reads others depth MAX_FILE_BYTES rest omega omega omega quiet))
+reads (simple it) depth limit rest deep long small =
+    λ quiet. reads it depth limit rest omega omega omega quiet
+reads (qualified ty owner it others) zero limit rest deep long small = absurd omega
+reads (qualified ty owner it others) (suc depth) limit rest deep long small = λ quiet.
+    let after = colons ∷ put it (put others rest) in
+    rw (← segments_erase others) (
+      qualified_read (within (suc depth)) (put it (put others rest)) (put others rest) rest
+        (erase it) (each_segment others)
+        (reads it (suc depth) limit (put others rest) omega omega omega
+          (segments_end others rest quiet))
+        (reads others (suc depth) MAX_FILE_BYTES rest omega omega omega quiet)
+        (put ty (put owner (gt ∷ after))) (put owner (gt ∷ after)) (erase ty) (erase owner)
+        (reads ty depth limit (put owner (gt ∷ after)) omega omega omega (owner_calm owner after)
+          λ _. owner_no_plus owner after)
+        (reads owner (suc depth) limit after omega omega omega))
+reads no_trait depth limit rest deep long small = no_trait_read (within depth) rest
+reads (trait it) zero limit rest deep long small = absurd omega
+reads (trait it) (suc depth) limit rest deep long small =
+    some_trait_read (within (suc depth)) (put it (gt ∷ rest)) (gt ∷ rest) (erase it) (
+      trait_read (within depth) (put it (gt ∷ rest)) (gt ∷ rest) (erase it)
+        (trait_starts it (gt ∷ rest)) (reads it depth limit (gt ∷ rest) omega omega omega refl))
+reads (lifetime_bound word) depth limit rest deep long small =
+    λ quiet. lifetime_bound_read (within depth) word rest
+reads (captures its) depth limit rest deep long small =
+    λ quiet. captures_read (within depth) its rest omega
+reads (trait_bound is_optional lifetimes it) zero limit rest deep long small = absurd omega
+reads (trait_bound is_optional lifetimes it) (suc depth) limit rest deep long small = λ quiet.
+    trait_bound_read (within (suc depth)) (put it rest) rest (erase it)
+      (trait_read (within depth) (put it rest) rest (erase it) (trait_starts it rest)
+        (reads it depth limit rest omega omega omega quiet))
+      (trait_starts it rest) is_optional lifetimes omega
+reads no_bounds depth limit rest deep long small =
+    λ quiet alone. no_bounds_read (within depth) rest (calm_no_bound rest quiet)
+reads (some_bounds it others) depth limit rest deep long small = λ quiet alone.
+    rw (← bounds_erase others) (
+      some_bounds_read (within depth) (put it (put others rest)) (put others rest) rest (erase it)
+        (each_bound others) (bound_starts it (put others rest))
+        (reads it depth limit (put others rest) omega omega omega (more_calm others rest quiet))
+        (reads others depth MAX_FILE_BYTES rest omega omega omega quiet alone) alone)
+reads last_bound depth zero rest deep long small = absurd omega
+reads last_bound depth (suc limit) rest deep long small =
+    λ quiet alone. last_bound_read (within depth) limit rest alone
+reads (next_bound it others) depth zero rest deep long small = absurd omega
+reads (next_bound it others) depth (suc limit) rest deep long small = λ quiet alone.
+    next_bound_read (within depth) limit (put it (put others rest)) (put others rest) rest
+      (erase it) (each_bound others) (bound_starts it (put others rest))
+      (reads it depth limit (put others rest) omega omega omega (more_calm others rest quiet))
+      (reads others depth limit rest omega omega omega quiet alone)

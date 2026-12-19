@@ -1,0 +1,277 @@
+-- What the grammar needs to know of the tokens of a tree.
+from Every.Arguments use starts_trait
+from Every.Faces use
+    Face, after_name, calm, face, face_starts, first_false, hole, lacks, name_only, name_then,
+    not_closing, not_end, not_right_angle, opener, opens, second_false
+from Every.Fixed use closing, colon, colons, equals, gt
+from Every.Lists use element
+from Every.Paths use is_name, name_is_name
+from Every.Reads use Calm, NoPlus, ends_segment
+from Every.Steps use
+    at-first, at-shown, at_byte-first, at_byte-shown, first_byte, first_kind, second-first,
+    second_kind
+from Every.Tokens use Token, front-shown, past-shown, shown, upcoming-shown
+from Every.Tree use
+    Name, Tree, Word, absolute, applied, argument, as_trait, associated_bound, associated_type,
+    bound, captures, crate, dyn, erase, falsity, function, generic, generic_applied, impl, inferred,
+    last_bound, lifetime_argument, lifetime_bound, literal_argument, more_bounds, more_segments,
+    name_token, named, negative_argument, never, next_bound, no_segments, no_trait, number, path,
+    path_type, plain, pointer, put, qualified, quoted, reference, relative, segment, segments,
+    self_type, self_value, simple, simple_path, slice, super, the, trait, trait_bound, truth, tuple,
+    type, type_argument
+from Every.Types use starts_path
+from Rattle.syntax.specs.Ast use Ast, Sort
+from Rattle.syntax.specs.Grammar.Types use at_angle_end, at_bound, fn_input
+from Rattle.syntax.specs.Lookahead use at_byte, at_list_end, same_kind, second_is, spelled
+from Rattle.syntax.specs.Notation use Inner, token
+from Rattle.syntax.types use
+    Arrow, Bang, CloseParen, Colon, ColonColon, Crate, End, Eq, For, Identifier, Lifetime, Lt,
+    OpenParen, OpenPath, Question, SelfType, SelfValue, Super, Underscore, Use,
+    token-TokenKind as TokenKind
+from RattleLemmas.Tests use ◌==◌
+from std.Bool use and-false, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+-- Names and segments
+
+pub name_no_angle : (name : Name) → (name_token name).first == b'<' ≡ false
+name_no_angle (named word) = first_false (word.first == b'<') (word.first == b'>') word.is_no_angle
+name_no_angle self_value = refl
+name_no_angle self_type = refl
+name_no_angle crate = refl
+name_no_angle super = refl
+
+pub segment_is_name :
+    (it : Tree segment) (rest : List Token) → is_name (first_kind (put it rest)) ≡ true
+unfolding put
+segment_is_name (plain name) rest = name_is_name name
+segment_is_name (generic name _ _) rest = name_is_name name
+segment_is_name (applied name _ _) rest = name_is_name name
+segment_is_name (generic_applied name _ _ _) rest = name_is_name name
+
+pub segment_no_angle :
+    (it : Tree segment) (rest : List Token) → first_byte (put it rest) == b'<' ≡ false
+unfolding put
+segment_no_angle (plain name) rest = name_no_angle name
+segment_no_angle (generic name _ _) rest = name_no_angle name
+segment_no_angle (applied name _ _) rest = name_no_angle name
+segment_no_angle (generic_applied name _ _ _) rest = name_no_angle name
+
+colons_end : (tokens : List Token)
+    → is_name (first_kind tokens) ≡ true
+    → ends_segment (colons ∷ tokens) ≡ true
+unfolding ends_segment is_name same_kind
+colons_end tokens is_one = grind_qf
+
+calm_end : (rest : List Token) → Calm rest → ends_segment rest ≡ true
+unfolding ends_segment calm
+calm_end rest quiet = grind_qf
+
+pub segments_end :
+    (its : Tree segments) (rest : List Token) → Calm rest → ends_segment (put its rest) ≡ true
+unfolding put
+segments_end no_segments rest quiet = calm_end rest quiet
+segments_end (more_segments it others) rest quiet =
+    colons_end (put it (put others rest)) (segment_is_name it (put others rest))
+
+name_starts_path :
+    (tokens : List Token) → is_name (first_kind tokens) ≡ true → starts_path tokens ≡ true
+unfolding starts_path is_name
+name_starts_path tokens is_one = grind_qf
+
+name_starts_trait :
+    (tokens : List Token) → is_name (first_kind tokens) ≡ true → starts_trait tokens ≡ true
+unfolding starts_trait
+name_starts_trait tokens is_one = grind_qf
+
+pub path_starts : (it : Tree path) (rest : List Token) → starts_path (put it rest) ≡ true
+unfolding put starts_path same_kind
+path_starts (simple (relative it others)) rest =
+    name_starts_path (put it (put others rest)) (segment_is_name it (put others rest))
+path_starts (simple (absolute it others)) rest = refl
+path_starts (qualified _ _ _ _) rest = refl
+
+pub trait_starts : (it : Tree simple_path) (rest : List Token) → starts_trait (put it rest) ≡ true
+unfolding put starts_trait is_name same_kind
+trait_starts (relative it others) rest =
+    name_starts_trait (put it (put others rest)) (segment_is_name it (put others rest))
+trait_starts (absolute it others) rest = refl
+
+trait_starts_bound :
+    (tokens : List Token) → starts_trait tokens ≡ true → at_bound (shown tokens) ≡ true
+unfolding starts_trait is_name
+trait_starts_bound tokens start =
+    rw (at-first Lifetime tokens, at-first OpenParen tokens, at-first Question tokens,
+        at-first For tokens, second-first Lt tokens, at-first Use tokens,
+        at-first Identifier tokens, at-first SelfValue tokens, at-first SelfType tokens,
+        at-first Crate tokens, at-first Super tokens, at-first ColonColon tokens,
+        at-first OpenPath tokens)
+      grind_qf
+
+pub bound_starts : (it : Tree bound) (rest : List Token) → at_bound (shown (put it rest)) ≡ true
+unfolding put same_kind second_is
+bound_starts (lifetime_bound word) rest = simp upcoming-shown
+bound_starts (captures its) rest = simp (upcoming-shown, past-shown)
+bound_starts (trait_bound true lifetimes it) rest = simp (upcoming-shown, past-shown)
+bound_starts (trait_bound false (word ∷ words) it) rest = simp (upcoming-shown, past-shown)
+bound_starts (trait_bound false [] it) rest =
+    trait_starts_bound (put it rest) (trait_starts it rest)
+
+-- The second token of a type
+
+pub no_assignment : {rest tokens : List Token}
+    → lacks Eq rest
+    → Face rest tokens
+    → same_kind (first_kind tokens) Identifier && same_kind (second_kind tokens) Eq ≡ false
+unfolding opener after_name same_kind
+no_assignment no_eq (opens token more start) = grind_qf
+no_assignment no_eq hole = refl
+no_assignment no_eq (name_only name) = grind_qf
+no_assignment no_eq (name_then name token more after) = grind_qf
+
+pub no_input_name : {rest tokens : List Token}
+    → lacks Colon rest
+    → Face rest tokens
+    → (same_kind (first_kind tokens) Identifier || same_kind (first_kind tokens) Underscore)
+        && same_kind (second_kind tokens) Colon
+      ≡ false
+unfolding opener after_name same_kind
+no_input_name no_colon (opens token more start) = grind_qf
+no_input_name no_colon hole = grind_qf
+no_input_name no_colon (name_only name) = grind_qf
+no_input_name no_colon (name_then name token more after) = grind_qf
+
+pub fn_input_read : (inner : Inner) (tokens rest : List Token) (found : Ast Sort.type)
+    → (same_kind (first_kind tokens) Identifier || same_kind (first_kind tokens) Underscore)
+        && same_kind (second_kind tokens) Colon
+      ≡ false
+    → inner.type (shown tokens) ≡ Some (found, shown rest)
+    → fn_input inner (shown tokens) ≡ Some (found, shown rest)
+fn_input_read inner tokens rest found no_name reads =
+    rw (at-first Identifier tokens, at-first Underscore tokens, second-first Colon tokens, no_name,
+        reads)
+      refl
+
+-- Where lists end
+
+pub list_ends : (rest : List Token) → at_list_end (spelled ")") (shown (closing ∷ rest)) ≡ true
+unfolding same_kind
+list_ends rest = rw (at-shown CloseParen closing rest) refl
+
+pub angles_end : (rest : List Token) → at_angle_end (shown (gt ∷ rest)) ≡ true
+angles_end rest = rw (at_byte-shown b'>' gt rest) refl
+
+pub type_goes_on :
+    (it : Tree type) (rest : List Token) → at_list_end (spelled ")") (shown (put it rest)) ≡ false
+type_goes_on it rest =
+    let start = face_starts (face it rest) in
+    rw (at-first CloseParen (put it rest), not_closing (put it rest) start,
+        at-first End (put it rest), not_end (put it rest) start)
+      refl
+
+type_no_angle : (it : Tree type) (rest : List Token) → at_angle_end (shown (put it rest)) ≡ false
+type_no_angle it rest =
+    let start = face_starts (face it rest) in
+    rw (at_byte-first b'>' (put it rest), not_right_angle (put it rest) start,
+        at-first End (put it rest), not_end (put it rest) start)
+      refl
+
+word_no_angle : {kind : TokenKind} (word : Word kind) (rest : List Token)
+    → same_kind kind End ≡ false
+    → at_angle_end (shown (the word ∷ rest)) ≡ false
+word_no_angle word rest no_end =
+    rw (at_byte-shown b'>' (the word) rest,
+        second_false (word.first == b'<') (word.first == b'>') word.is_no_angle,
+        at-shown End (the word) rest, no_end)
+      refl
+
+pub argument_goes_on :
+    (it : Tree argument) (rest : List Token) → at_angle_end (shown (put it rest)) ≡ false
+unfolding put same_kind at_byte
+argument_goes_on (type_argument it) rest = type_no_angle it rest
+argument_goes_on (lifetime_argument word) rest = word_no_angle word rest refl
+argument_goes_on (literal_argument (number word)) rest = word_no_angle word rest refl
+argument_goes_on (literal_argument (quoted word)) rest = word_no_angle word rest refl
+argument_goes_on (literal_argument truth) rest = simp (upcoming-shown, front-shown)
+argument_goes_on (literal_argument falsity) rest = simp (upcoming-shown, front-shown)
+argument_goes_on (negative_argument word) rest = simp (upcoming-shown, front-shown)
+argument_goes_on (associated_type it ty) rest = type_no_angle it (equals ∷ put ty rest)
+argument_goes_on (associated_bound it its) rest = type_no_angle it (colon ∷ put its rest)
+
+-- What follows
+
+mod _ (rest : List Token) (quiet : Calm rest) where
+  pub calm_no_bang : lacks Bang rest
+  unfolding calm
+  calm_no_bang = grind_qf
+
+  pub calm_no_arrow : lacks Arrow rest
+  unfolding calm
+  calm_no_arrow = grind_qf
+
+  pub calm_no_colons : lacks ColonColon rest
+  unfolding calm
+  calm_no_colons = grind_qf
+
+pub more_calm : (its : Tree more_bounds) (rest : List Token) → Calm rest → Calm (put its rest)
+unfolding put calm same_kind
+more_calm last_bound rest quiet = quiet
+more_calm (next_bound it others) rest quiet = refl
+
+pub owner_calm : (it : Tree as_trait) (rest : List Token) → Calm (put it (gt ∷ rest))
+unfolding put calm same_kind
+owner_calm no_trait rest = refl
+owner_calm (trait it) rest = refl
+
+pub owner_no_plus : (it : Tree as_trait) (rest : List Token) → NoPlus (put it (gt ∷ rest))
+unfolding put same_kind
+owner_no_plus no_trait rest = refl
+owner_no_plus (trait it) rest = refl
+
+-- The left side of `A = B`: one identifier, or any other type
+
+pub data Assigned : Tree type → Type 0 where
+  one_word : (word : Word Identifier)
+      → Assigned (path_type (simple (relative (plain (named word)) no_segments)))
+  other : (it : Tree type)
+      → ((rest : List Token)
+          → same_kind (first_kind (put it rest)) Identifier
+              && same_kind (second_kind (put it rest)) Eq
+            ≡ false)
+      → ((ty : Tree type)
+          → erase (associated_type it ty) ≡ Ast.generic_associated_type (erase it) (erase ty))
+      → Assigned it
+
+pub assigned : (it : Tree type) → Assigned it
+unfolding put erase same_kind
+assigned (path_type (simple (relative (plain (named word)) no_segments))) = one_word word
+assigned (path_type (simple (relative (plain (named word)) (more_segments it others)))) =
+    other _ (λ rest. refl) λ ty. refl
+assigned (path_type (simple (relative (generic name it others) after))) =
+    other _ (λ rest. and-false _) λ ty. refl
+assigned (path_type (simple (relative (applied name inputs result) after))) =
+    other _ (λ rest. and-false _) λ ty. refl
+assigned (path_type (simple (relative (generic_applied name levels inputs result) after))) =
+    other _ (λ rest. and-false _) λ ty. refl
+assigned (path_type (simple (relative (plain self_value) after))) =
+    other _ (λ rest. refl) λ ty. refl
+assigned (path_type (simple (relative (plain self_type) after))) = other _ (λ rest. refl) λ ty. refl
+assigned (path_type (simple (relative (plain crate) after))) = other _ (λ rest. refl) λ ty. refl
+assigned (path_type (simple (relative (plain super) after))) = other _ (λ rest. refl) λ ty. refl
+assigned (path_type (simple (absolute it others))) = other _ (λ rest. refl) λ ty. refl
+assigned (path_type (qualified ty owner it others)) = other _ (λ rest. refl) λ ty. refl
+assigned never = other _ (λ rest. refl) λ ty. refl
+assigned inferred = other _ (λ rest. refl) λ ty. refl
+assigned (reference region how target) = other _ (λ rest. refl) λ ty. refl
+assigned (pointer is_mutable target) = other _ (λ rest. refl) λ ty. refl
+assigned (slice element) = other _ (λ rest. refl) λ ty. refl
+assigned (tuple elements) = other _ (λ rest. refl) λ ty. refl
+assigned (function (word ∷ words) is_unsafe abi levels inputs result) =
+    other _ (λ rest. refl) λ ty. refl
+assigned (function [] true abi levels inputs result) = other _ (λ rest. refl) λ ty. refl
+assigned (function [] false (Some word) levels inputs result) = other _ (λ rest. refl) λ ty. refl
+assigned (function [] false None levels inputs result) = other _ (λ rest. refl) λ ty. refl
+assigned (dyn its) = other _ (λ rest. refl) λ ty. refl
+assigned (impl its) = other _ (λ rest. refl) λ ty. refl

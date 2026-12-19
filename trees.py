@@ -153,7 +153,8 @@ def patterns():
     names = [q('x')] + [q(w) for w in CONTEXTUAL]
     ends = opt([p for p in PATS if 'literal_pattern' in p[:22] or p.startswith('(Ast.path_pattern')])
     yield from PATS
-    yield from build('binding', B, ACCESS, names)
+    # A name with no `ref`, `mut` or `pin` is a path.
+    yield from (x for x in build('binding', B, ACCESS, names) if not x.startswith(c('binding', 'false', ACCESS[0], '')[:-1]))
     yield from build('at_pattern', [ppath(n) for n in ['x'] + CONTEXTUAL] + [c('binding', 'true', ACCESS[1], q('x'))], PATS)
     yield from build('range_pattern', ends, B, ends)
     yield from build('reference_pattern', B, PATS)
@@ -198,7 +199,11 @@ def predicates_():
 
 def items():
     attr_ = [c('attribute_named', 'false', q('cfg'), 'Ast.none', 'Ast.nil')]
-    attrs = lists(attr_ + build('attribute_named', ['false'], [q('cfg'), q('unsafe'), q('derive')], opt([X, num(), num('"s"')]), lists([X, num(), c('binary', X, kind('='), num('"s"')), c('call', X, many(X))])))
+    # An attribute has a value or arguments. `x = 1 (2)` would be a call.
+    args = lists([X, num(), c('binary', X, kind('='), num('"s"')), c('call', X, many(X))])
+    named_ = [q('cfg'), q('unsafe'), q('derive')]
+    attrs = lists(attr_ + build('attribute_named', ['false'], named_, ['Ast.none'], args)
+                  + build('attribute_named', ['false'], named_, opt([X, num(), num('"s"')]), ['Ast.nil']))
     g = generics_(); p = predicates_()
     seen = ['Ast.private', 'Ast.public', c('restricted', path('crate')), c('restricted', deep('a', 'b')), c('restricted', deep('super'))]
     names = [q('f')] + [q(w) for w in CONTEXTUAL]
@@ -253,7 +258,8 @@ def items():
         for abi in ['None', some(q('"C"'))]: out.append(declared(plain.replace('function_item None', 'function_item %s' % abi, 1), mods=m))
         for w in ['safe', 'asm']: out.append(declared(plain, mods=mods(is_final=a[0], is_const=a[1], is_async=a[2], is_unsafe=a[3], word=some(q(w)))))
     out.append(declared(c('static_item', 'false', q('C'), U8, 'Ast.none'), mods=mods(word=some(q('safe')))))
-    for x in build('attribute_named', ['true'], [q('cfg'), q('allow')], opt([num('"s"')]), lists([X])): out.append(declared(c('inner_attribute', x)))
+    for x in (build('attribute_named', ['true'], [q('cfg'), q('allow')], opt([num('"s"')]), ['Ast.nil'])
+              + build('attribute_named', ['true'], [q('cfg'), q('allow')], ['Ast.none'], lists([X]))): out.append(declared(c('inner_attribute', x)))
     return list(dict.fromkeys(out))
 
 if __name__ == '__main__':

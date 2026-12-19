@@ -6,28 +6,20 @@ import trees
 HERE = pathlib.Path(__file__).resolve().parent
 HEAD = '''from Prim.Native.Nat use ℕ
 from Rattle.base.specs.Text use Text
-from Rattle.std_lemmas.specs.Comparisons use bytes_eq
 from Rattle.syntax.specs.Ast use Ast, Sort, no_modifiers
 from Rattle.syntax.specs.Grammar use body, file
 from Rattle.syntax.specs.Input use from_source
 from Rattle.syntax.specs.Lookahead use spelled
 from RattleLemmas.Text use codes
 from RoundTrip.Print use as_statement, print_body, print_file
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none as None, some as Some
 from std.Path use refl, ◌≡◌
 
 '''
-# 0 it is refused, 1 it comes back, 2 another tree does
-VERDICTS = '''abbrev verdict : Ast (Sort.many Sort.%(sort)s) → ℕ
-verdict it = elim (%(parse)s) [
-  | None ↦ 0
-  | Some found ↦ cond (bytes_eq (print_%(what)s %(hints)s found) (print_%(what)s %(hints)s it)) 1 2
-]
-
-abbrev pub value : List ℕ
-value = map verdict [
+VERDICTS = '''abbrev pub value : List (Option (Ast (Sort.many Sort.%(sort)s)) × Ast (Sort.many Sort.%(sort)s))
+value = map (λ it. (%(parse)s, it)) [
 %(trees)s
 ]
 '''
@@ -60,6 +52,21 @@ def setup(work, names, rattle):
         project | {'name': 'Batches', 'mounts': mounts | {'RoundTrip': str(work / 'printer')}}, indent=1))
     (work / 'src/Lib.antt').write_text(''.join('pub mod %s\n' % n for n in names))
 
+def verdicts(text):
+    """For each pair of what a text parses as and its tree: 0 it is refused, 1 it comes back, 2 another tree does."""
+    text = ' '.join(text.split()); out = []; depth = start = 0; comma = None
+    for m in re.finditer(r'[()\[\]{},]', text):
+        if m[0] in '([{':
+            if not depth: start = m.start() + 1; comma = None
+            depth += 1
+        elif m[0] in ')]}':
+            depth -= 1
+            if not depth and comma:
+                found, it = text[start:comma].strip(), text[comma + 1:m.start()].strip()
+                out.append(0 if found == 'None' else 1 if found in ('Some (%s)' % it, 'Some ' + it) else 2)
+        elif depth == 1 and comma is None: comma = m.start()
+    return out
+
 def filled(form, sort, some, hints):
     what, parse = SORTS[sort]; hints = 'true' if hints else 'false'
     listed = ',\n'.join('  (Ast.cons %s Ast.nil)' % t for t in some)
@@ -76,7 +83,7 @@ def scan(rattle, work, hints=False, every=1, jobs=4, batch=400, source=None):
         sort, _, some = job
         text = filled(VERDICTS, sort, some, hints)
         r = run(work, name(job), text)
-        found = [int(x) for x in re.findall(r'\d+', r.stdout)]
+        found = verdicts(r.stdout)
         if r.returncode or len(found) != len(some):
             why = run(work, name(job), text, 'check')
             raise RuntimeError(name(job) + ' could not run\n' + (why.stdout + why.stderr)[:2000])

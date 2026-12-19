@@ -1,0 +1,236 @@
+-- The grammar of paths and bounds, at the text of each kind.
+from Every.Faces use lacks
+from Every.Fixed use arrow, as_word, closing, colons, gt, lt, opening
+from Every.Reads use ends_segment
+from Every.Steps use
+    after-shown, at-first, at-shown, first_byte, first_kind, its-byte, its-kind, its-second,
+    second_kind
+from Every.Tokens use Token, front-shown, past-shown, shown, taken-shown, text_of, upcoming-shown
+from Every.Tree use Name, crate, name_token, named, self_type, self_value, super
+from Prim.Native.Nat use suc, ℕ
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Ast use Ast, Sort, to_many
+from Rattle.syntax.specs.Grammar use argument as argument_rule, path as path_rule
+from Rattle.syntax.specs.Grammar.Types use
+    angle_comma, at_angle_end, segment as segment_rule, trait as inner_trait, type as inner_type
+from Rattle.syntax.specs.Lookahead use
+    at, at_byte, at_list_end, next, non, same_kind, second_is, spelled
+from Rattle.syntax.specs.Notation use Inner, any_token, just, optional, repeat, separator, ◌<·◌, ◌·◌
+from Rattle.syntax.types use
+    Arrow, ColonColon, Crate, Identifier, Lt, OpenParen, OpenPath, SelfType, SelfValue, Shl, Super,
+    token-TokenKind as TokenKind
+from RattleLemmas.Tests use ◌==◌
+from RattleLemmas.Text use codes
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some as Some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- A return type
+
+pub no_output_read : (inner : Inner) (rest : List Token)
+    → lacks Arrow rest
+    → optional "->" inner_type inner (shown rest) ≡ Some (Ast.none, shown rest)
+no_output_read inner rest no_arrow = rw (at-first Arrow rest, no_arrow) refl
+
+pub output_read : (inner : Inner) (tokens rest : List Token) (found : Ast Sort.type)
+    → inner.type (shown tokens) ≡ Some (found, shown rest)
+    → optional "->" inner_type inner (shown (arrow ∷ tokens)) ≡ Some (Ast.some found, shown rest)
+unfolding same_kind
+output_read inner tokens rest found reads = simp (upcoming-shown, past-shown, reads)
+
+-- `as Trait`
+
+pub no_trait_read : (inner : Inner) (rest : List Token)
+    → optional "as" inner_trait inner (shown (gt ∷ rest)) ≡ Some (Ast.none, shown (gt ∷ rest))
+unfolding same_kind
+no_trait_read inner rest = simp upcoming-shown
+
+pub some_trait_read : (inner : Inner) (tokens rest : List Token) (found : Ast Sort.path)
+    → inner.trait (shown tokens) ≡ Some (found, shown rest)
+    → optional "as" inner_trait inner (shown (as_word ∷ tokens)) ≡ Some (Ast.some found, shown rest)
+unfolding same_kind
+some_trait_read inner tokens rest found reads = simp (upcoming-shown, past-shown, reads)
+
+-- Segments
+
+unfoldable pub is_name : TokenKind → Bool
+is_name kind =
+    same_kind kind Identifier
+    || same_kind kind SelfValue
+    || same_kind kind SelfType
+    || same_kind kind Crate
+    || same_kind kind Super
+
+pub name_is_name : (name : Name) → is_name (name_token name).kind ≡ true
+unfolding is_name same_kind
+name_is_name (named word) = refl
+name_is_name self_value = refl
+name_is_name self_type = refl
+name_is_name crate = refl
+name_is_name super = refl
+
+mod _ (rest : List Token) (ends : ends_segment rest ≡ true) where
+  pub no_paren : lacks OpenParen rest
+  unfolding ends_segment
+  no_paren = grind_qf
+
+  pub no_turbofish :
+      (same_kind (first_kind rest) ColonColon
+        && (same_kind (second_kind rest) Lt || same_kind (second_kind rest) Shl))
+      ≡ false
+  unfolding ends_segment
+  no_turbofish = grind_qf
+
+  pub no_angle : same_kind (first_kind rest) Lt || same_kind (first_kind rest) Shl ≡ false
+  unfolding ends_segment
+  no_angle = grind_qf
+
+  pub no_arrow : lacks Arrow rest
+  unfolding ends_segment
+  no_arrow = grind_qf
+
+mod _ (inner : Inner) (token : Token) (is_one : is_name token.kind ≡ true) (rest : List Token) where
+  pub plain_read :
+      ends_segment rest ≡ true
+      → segment_rule true inner (shown (token ∷ rest))
+        ≡ Some (Ast.plain_segment (text_of token) Ast.nil, shown rest)
+  unfolding is_name second_is
+  plain_read ends = simp (upcoming-shown, past-shown, taken-shown, is_one, its-kind rest,
+      its-second rest, no_paren rest ends, no_turbofish rest ends, no_angle rest ends)
+
+  mod _ (tokens : List Token) (result : Ast (Sort.maybe Sort.type))
+      (gives_output : optional "->" inner_type inner (shown tokens)
+        ≡ Some (result, shown rest)) where
+    pub applied_read : (inputs : List Token) (found : List (Ast Sort.type))
+        → repeat MAX_FILE_BYTES
+            (at_list_end (spelled ")"))
+            (inner_type <· separator "," (next ")"))
+            inner
+            (shown inputs)
+          ≡ Some (found, shown (closing ∷ tokens))
+        → segment_rule true inner (shown (token ∷ opening ∷ inputs))
+          ≡ Some (Ast.fn_segment (text_of token) (to_many found) result, shown rest)
+    unfolding is_name same_kind
+    applied_read inputs found reads =
+        simp (upcoming-shown, past-shown, taken-shown, is_one, reads, gives_output)
+
+  mod _ (levels after : List Token) (found : List (Ast Sort.argument))
+      (reads : repeat MAX_FILE_BYTES at_angle_end
+          (argument_rule <· angle_comma)
+          inner
+          (shown levels)
+        ≡ Some (found, shown (gt ∷ after))) where
+    pub generic_read :
+        after ≡ rest
+        → ends_segment rest ≡ true
+        → segment_rule true inner (shown (token ∷ lt ∷ levels))
+          ≡ Some (Ast.plain_segment (text_of token) (to_many found), shown rest)
+    unfolding is_name same_kind second_is at_byte
+    generic_read ends_here ends = simp (upcoming-shown, front-shown, past-shown, taken-shown,
+        is_one, reads, ends_here, its-kind rest, no_paren rest ends)
+
+    pub generic_applied_read :
+        (inputs tokens : List Token) (its : List (Ast Sort.type))
+        (result : Ast (Sort.maybe Sort.type))
+        → after ≡ opening ∷ inputs
+        → repeat MAX_FILE_BYTES
+            (at_list_end (spelled ")"))
+            (inner_type <· separator "," (next ")"))
+            inner
+            (shown inputs)
+          ≡ Some (its, shown (closing ∷ tokens))
+        → optional "->" inner_type inner (shown tokens) ≡ Some (result, shown rest)
+        → segment_rule true inner (shown (token ∷ lt ∷ levels))
+          ≡ Some (Ast.level_fn_segment (text_of token) (to_many found) (to_many its) result,
+              shown rest)
+    unfolding is_name same_kind second_is at_byte
+    generic_applied_read inputs tokens its result goes_on reads_inputs gives_output =
+        simp (upcoming-shown, front-shown, past-shown, taken-shown, is_one, reads, goes_on,
+          reads_inputs, gives_output)
+
+-- Paths
+
+abbrev pub Segments : Inner → List Token → List (Ast Sort.segment) → List Token → Type 0
+Segments inner tokens found rest =
+    repeat MAX_FILE_BYTES (non (next "::")) (just <· any_token · segment_rule true) inner
+      (shown tokens)
+    ≡ Some (found, shown rest)
+
+mod _ (tokens : List Token) (is_one : is_name (first_kind tokens) ≡ true) where
+  name_no_path : lacks OpenPath tokens
+  unfolding is_name same_kind
+  name_no_path = grind_qf
+
+  name_no_colons : lacks ColonColon tokens
+  unfolding is_name same_kind
+  name_no_colons = grind_qf
+
+mod _ (inner : Inner) (tokens more rest : List Token) (first : Ast Sort.segment)
+    (others : List (Ast Sort.segment))
+    (reads : segment_rule true inner (shown tokens) ≡ Some (first, shown more))
+    (rests : Segments inner more others rest) where
+  pub relative_read :
+      is_name (first_kind tokens) ≡ true
+      → first_byte tokens == b'<' ≡ false
+      → path_rule true inner (shown tokens)
+        ≡ Some (Ast.plain_path (Ast.cons first (to_many others)), shown rest)
+  unfolding path_rule at_byte
+  relative_read is_one no_angle =
+      let no_path : at OpenPath (shown tokens) ≡ false =
+        at-first OpenPath tokens ∙ name_no_path tokens is_one in
+      let no_colons : at ColonColon (shown tokens) ≡ false =
+        at-first ColonColon tokens ∙ name_no_colons tokens is_one in
+      rw (its-byte tokens, no_angle, no_path, no_colons, reads, rests) refl
+
+  pub absolute_read :
+      path_rule true inner (shown (colons ∷ tokens))
+      ≡ Some
+          (Ast.plain_path
+              (Ast.cons (Ast.plain_segment (codes "::") Ast.nil) (Ast.cons first (to_many others))),
+            shown rest)
+  unfolding path_rule at_byte same_kind
+  absolute_read = simp (upcoming-shown, front-shown, past-shown, taken-shown, reads, rests)
+
+  pub qualified_read :
+      (start owner : List Token) (ty : Ast Sort.type) (of_trait : Ast (Sort.maybe Sort.path))
+      → inner.type (shown start) ≡ Some (ty, shown owner)
+      → optional "as" inner_trait inner (shown owner)
+        ≡ Some (of_trait, shown (gt ∷ colons ∷ tokens))
+      → path_rule true inner (shown (lt ∷ start))
+        ≡ Some (Ast.qualified_path ty of_trait (Ast.cons first (to_many others)), shown rest)
+  unfolding path_rule at_byte same_kind
+  qualified_read start owner ty of_trait reads_type reads_trait =
+      simp (upcoming-shown, front-shown, past-shown, taken-shown, reads_type, reads_trait, reads,
+        rests)
+
+-- The segments after the first
+
+mod _ (inner : Inner) (limit : ℕ) where
+  pub no_segments_read : (rest : List Token)
+      → lacks ColonColon rest
+      → repeat
+          (suc limit)
+          (non (next "::"))
+          (just <· any_token · segment_rule true)
+          inner
+          (shown rest)
+        ≡ Some ([], shown rest)
+  unfolding repeat
+  no_segments_read rest no_colons = rw (at-first ColonColon rest, no_colons) refl
+
+  pub more_segments_read :
+      (tokens more rest : List Token) (it : Ast Sort.segment) (others : List (Ast Sort.segment))
+      → segment_rule true inner (shown tokens) ≡ Some (it, shown more)
+      → repeat limit (non (next "::")) (just <· any_token · segment_rule true) inner (shown more)
+        ≡ Some (others, shown rest)
+      → repeat
+          (suc limit)
+          (non (next "::"))
+          (just <· any_token · segment_rule true)
+          inner
+          (shown (colons ∷ tokens))
+        ≡ Some (it ∷ others, shown rest)
+  unfolding repeat same_kind
+  more_segments_read tokens more rest it others reads rests =
+      rw (at-shown ColonColon colons tokens, after-shown colons tokens, reads, rests) refl

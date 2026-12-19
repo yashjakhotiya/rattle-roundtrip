@@ -1,0 +1,26 @@
+-- How two of the grammar's combinators run.
+from Every.Steps use after-shown, at-shown
+from Every.Tokens use Token, shown
+from Prim.Native.Nat use suc, ℕ
+from Prim.Native.String use String
+from Rattle.syntax.specs.Input use Input
+from Rattle.syntax.specs.Lookahead use Test, same_kind, spelled
+from Rattle.syntax.specs.Notation use Inner, Rule, repeat, ◌~◌
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Option use some as Some
+from std.Path use refl, ◌≡◌
+
+mod _ {A : Type 0} {inner : Inner} {token : Token} {rest : List Token} where
+  -- `rule ~ spelling`
+  pub closed : {spelling : String} {rule : Rule A} {input : Input} {found : A}
+      → same_kind token.kind (spelled spelling) ≡ true
+      → rule inner input ≡ Some (found, shown (token ∷ rest))
+      → (rule ~ spelling) inner input ≡ Some (found, shown rest)
+  closed {spelling} holds runs =
+      rw runs (rw (at-shown (spelled spelling) token rest, holds, after-shown token rest) refl)
+
+mod _ {A : Type 0} {inner : Inner} {stop : Test} {rule : Rule A} {limit : ℕ} {input : Input} where
+  pub repeat_end : stop input ≡ true → repeat (suc limit) stop rule inner input ≡ Some ([], input)
+  unfolding repeat
+  repeat_end holds = rw holds refl

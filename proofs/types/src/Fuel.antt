@@ -1,0 +1,180 @@
+-- The size of a tree is bounded by the length of its text, so Rattle's own fuel is enough.
+from Every.Fixed use
+    closing, colon, colons, comma, end_bracket, equals, fn_word, gt, mut_word, opening, question,
+    unsafe_word
+from Every.Reads use size
+from Every.Tokens use Token
+from Every.Tree use
+    Captured, Kind, Tree, Word, absolute, angles, applied, argument, arguments, associated_bound,
+    associated_type, bound, bounds, captures, dyn, function, generic, generic_applied, gives, impl,
+    inferred, is_open, last_bound, lifetime_argument, lifetime_bound, literal_argument,
+    more_arguments, more_segments, more_types, negative_argument, never, next_bound, no_arguments,
+    no_bounds, no_output, no_segments, no_trait, no_types, path, path_type, plain, pointer, put,
+    put_abi, put_access, put_binder, put_captured, put_if, put_maybe, put_words, qualified,
+    reference, relative, segment, simple, simple_path, slice, some_bounds, tight, trait,
+    trait_bound, tuple, type, type_argument
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.syntax.specs.Ast use Access
+from Rattle.syntax.specs.Notation use token
+from Rattle.syntax.types use Lifetime, Quoted, token-TokenKind as TokenKind
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none as None, some as Some
+
+-- What a kind's size may have over four times its tokens, and what it is short of that.
+abbrev pub over : Kind → ℕ
+over argument = 2
+over bounds = 2
+over segment = 0
+over simple_path = 0
+over bound = 0
+over path = 0
+over _ = 1
+
+abbrev pub under : Kind → ℕ
+under segment = 3
+under simple_path = 1
+under _ = 0
+
+put_words_len : {kind : TokenKind} (words : List (Word kind)) (rest : List Token)
+    → length words + 4 * length rest ≤ 4 * length (put_words words rest)
+unfolding put_words
+put_words_len [] rest = omega
+put_words_len (word ∷ words) rest = let more = put_words_len words rest in omega
+
+put_captured_len : (its : List Captured) (rest : List Token)
+    → length its + 4 * length rest ≤ 4 * length (put_captured its rest)
+unfolding put_captured
+put_captured_len [] rest = omega
+put_captured_len (it ∷ its) rest = let more = put_captured_len its rest in omega
+
+put_binder_len : (words : List (Word Lifetime)) (rest : List Token)
+    → length words + 4 * length rest ≤ 4 * length (put_binder words rest)
+put_binder_len [] rest = omega
+put_binder_len (word ∷ words) rest = let more = put_words_len words (gt ∷ rest) in omega
+
+put_if_len : (does : Bool) (token : Token) (rest : List Token)
+    → length rest ≤ length (put_if does token rest)
+put_if_len true token rest = omega
+put_if_len false token rest = omega
+
+put_maybe_len : {kind : TokenKind} (word : Option (Word kind)) (rest : List Token)
+    → length rest ≤ length (put_maybe word rest)
+put_maybe_len None rest = omega
+put_maybe_len (Some word) rest = omega
+
+put_abi_len :
+    (word : Option (Word Quoted)) (rest : List Token) → length rest ≤ length (put_abi word rest)
+put_abi_len None rest = omega
+put_abi_len (Some word) rest = omega
+
+put_access_len : (how : Access) (rest : List Token) → length rest ≤ length (put_access how rest)
+put_access_len (record { is_pinned = true; is_mutable = is_mutable }) rest = omega
+put_access_len (record { is_pinned = false; is_mutable = is_mutable }) rest =
+    put_if_len is_mutable mut_word rest
+
+tight_len : (it : Tree type) (rest : List Token)
+    → size it + 4 * length (closing ∷ rest) ≤ 4 * length (put it (closing ∷ rest)) + 1
+    → size it + 4 * length rest ≤ 4 * length (put it rest) + 1
+    → size it + 4 * length rest ≤ 4 * length (tight (is_open it) (put it) rest) + 1
+tight_len it rest inside outside = go (is_open it)
+  where
+    go : (wide : Bool) → size it + 4 * length rest ≤ 4 * length (tight wide (put it) rest) + 1
+    go true = omega
+    go false = outside
+
+angles_len : (its : Tree arguments) (rest : List Token)
+    → size its + 4 * length (gt ∷ rest) ≤ 4 * length (put its (gt ∷ rest)) + 1
+    → size its + 4 * length rest ≤ 4 * length (angles its (put its) rest) + 1
+unfolding size
+angles_len no_arguments rest inside = omega
+angles_len (more_arguments it others) rest inside = omega
+
+pub size_len : {kind : Kind} (it : Tree kind) (rest : List Token)
+    → size it + under kind + 4 * length rest ≤ 4 * length (put it rest) + over kind
+unfolding size put
+size_len (path_type it) rest = let h0 = size_len it rest in omega
+size_len never rest = omega
+size_len inferred rest = omega
+size_len (reference region how target) rest =
+    let h0 =
+      tight_len target rest (let h = size_len target (closing ∷ rest) in omega)
+        let h = size_len target rest in omega in
+    let h1 = put_access_len how (tight (is_open target) (put target) rest) in
+    let h2 = put_maybe_len region (put_access how (tight (is_open target) (put target) rest)) in
+    omega
+size_len (pointer is_mutable target) rest =
+    let h0 =
+      tight_len target rest (let h = size_len target (closing ∷ rest) in omega)
+        let h = size_len target rest in omega in
+    omega
+size_len (slice it) rest = let h0 = size_len it (end_bracket ∷ rest) in omega
+size_len (tuple its) rest = let h0 = size_len its (closing ∷ rest) in omega
+size_len (function lifetimes is_unsafe abi levels inputs result) rest =
+    let h0 = size_len result rest in
+    let h1 = size_len inputs (closing ∷ put result rest) in
+    let h2 =
+      angles_len levels (opening ∷ put inputs (closing ∷ put result rest))
+        let h = size_len levels (gt ∷ opening ∷ put inputs (closing ∷ put result rest)) in omega in
+    let signature =
+      fn_word ∷ angles levels (put levels) (opening ∷ put inputs (closing ∷ put result rest)) in
+    let h3 = put_abi_len abi signature in
+    let h4 = put_if_len is_unsafe unsafe_word (put_abi abi signature) in
+    let h5 = put_binder_len lifetimes (put_if is_unsafe unsafe_word (put_abi abi signature)) in
+    omega
+size_len (dyn its) rest = let h0 = size_len its rest in omega
+size_len (impl its) rest = let h0 = size_len its rest in omega
+size_len no_types rest = omega
+size_len (more_types it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (comma ∷ put others rest) in omega
+size_len no_output rest = omega
+size_len (gives it) rest = let h0 = size_len it (closing ∷ rest) in omega
+size_len (simple it) rest = let h0 = size_len it rest in omega
+size_len (qualified ty owner it others) rest =
+    let h0 = size_len others rest in
+    let h1 = size_len it (put others rest) in
+    let h2 = size_len owner (gt ∷ colons ∷ put it (put others rest)) in
+    let h3 = size_len ty (put owner (gt ∷ colons ∷ put it (put others rest))) in omega
+size_len no_trait rest = omega
+size_len (trait it) rest = let h0 = size_len it rest in omega
+size_len (relative it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (put others rest) in omega
+size_len (absolute it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (put others rest) in omega
+size_len (plain name) rest = omega
+size_len (generic name it others) rest =
+    let h0 = size_len others (gt ∷ rest) in
+    let h1 = size_len it (comma ∷ put others (gt ∷ rest)) in omega
+size_len (applied name inputs result) rest =
+    let h0 = size_len result rest in let h1 = size_len inputs (closing ∷ put result rest) in omega
+size_len (generic_applied name levels inputs result) rest =
+    let h0 = size_len result rest in
+    let h1 = size_len inputs (closing ∷ put result rest) in
+    let h2 = size_len levels (gt ∷ opening ∷ put inputs (closing ∷ put result rest)) in omega
+size_len no_segments rest = omega
+size_len (more_segments it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (put others rest) in omega
+size_len (type_argument it) rest = let h0 = size_len it rest in omega
+size_len (lifetime_argument word) rest = omega
+size_len (literal_argument it) rest = omega
+size_len (negative_argument word) rest = omega
+size_len (associated_type it ty) rest =
+    let h0 = size_len ty rest in let h1 = size_len it (equals ∷ put ty rest) in omega
+size_len (associated_bound it its) rest =
+    let h0 = size_len its rest in let h1 = size_len it (colon ∷ put its rest) in omega
+size_len no_arguments rest = omega
+size_len (more_arguments it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (comma ∷ put others rest) in omega
+size_len no_bounds rest = omega
+size_len (some_bounds it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (put others rest) in omega
+size_len last_bound rest = omega
+size_len (next_bound it others) rest =
+    let h0 = size_len others rest in let h1 = size_len it (put others rest) in omega
+size_len (lifetime_bound word) rest = omega
+size_len (captures its) rest = let h0 = put_captured_len its (gt ∷ rest) in omega
+size_len (trait_bound is_optional lifetimes it) rest =
+    let h0 = size_len it rest in
+    let h1 = put_binder_len lifetimes (put it rest) in
+    let h2 = put_if_len is_optional question (put_binder lifetimes (put it rest)) in omega

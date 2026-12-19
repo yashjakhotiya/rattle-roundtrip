@@ -1,0 +1,233 @@
+-- The grammar of generic arguments, bounds and function types, at the text of each kind.
+from Every.Faces use
+    calm, lacks, not_block, not_block_like, not_brace, not_expression, not_false, not_lifetime,
+    not_minus, not_number, not_quoted, not_true, starts
+from Every.Fixed use colon, equals, gt, lt, minus, plus, question, use_word
+from Every.Lists use binder_none, binder_some, read_captured
+from Every.Paths use is_name
+from Every.Reads use Calm, NoPlus
+from Every.Steps use
+    after-shown, at-first, at-shown, first_kind, its-kind, its-second, second-first, second_kind
+from Every.Tokens use Token, front-shown, past-shown, shown, taken-shown, text_of, upcoming-shown
+from Every.Tree use
+    Captured, Literal, Word, captured_texts, falsity, literal_token, number, put_binder,
+    put_captured, put_if, quoted, text, texts, the, truth
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Ast use Ast, Sort, to_many
+from Rattle.syntax.specs.Grammar use
+    any_trait, argument as argument_rule, bound as bound_rule, bounds as bounds_rule,
+    path as path_rule
+from Rattle.syntax.specs.Grammar.Types use at_bound, at_next_bound, type as inner_type
+from Rattle.syntax.specs.Grammar.Words use at_plain_path
+from Rattle.syntax.specs.Lookahead use at_byte, non, same_kind, second_is
+from Rattle.syntax.specs.Notation use Inner, any_token, is, just, repeat, ◌<·◌, ◌>>=◌, ◌·◌, ◌⇒◌, ◌∣◌
+from Rattle.syntax.types use
+    Colon, ColonColon, Crate, Eq, For, Identifier, Lifetime, Lt, Minus, Number, OpenParen, OpenPath,
+    Plus, Question, SelfType, SelfValue, Super, Use
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some as Some
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- Generic arguments
+
+pub lifetime_argument_read : (inner : Inner) (word : Word Lifetime) (rest : List Token)
+    → argument_rule inner (shown (the word ∷ rest))
+      ≡ Some (Ast.lifetime_argument (text word), shown rest)
+unfolding argument_rule same_kind
+lifetime_argument_read inner word rest = simp (upcoming-shown, past-shown, taken-shown)
+
+pub literal_argument_read : (inner : Inner) (it : Literal) (rest : List Token)
+    → argument_rule inner (shown (literal_token it ∷ rest))
+      ≡ Some (Ast.literal_argument (text_of (literal_token it)), shown rest)
+unfolding argument_rule same_kind
+literal_argument_read inner (number word) rest = simp (upcoming-shown, past-shown, taken-shown)
+literal_argument_read inner (quoted word) rest = simp (upcoming-shown, past-shown, taken-shown)
+literal_argument_read inner truth rest = simp (upcoming-shown, past-shown, taken-shown)
+literal_argument_read inner falsity rest = simp (upcoming-shown, past-shown, taken-shown)
+
+pub negative_argument_read : (inner : Inner) (word : Word Number) (rest : List Token)
+    → argument_rule inner (shown (minus ∷ the word ∷ rest))
+      ≡ Some (Ast.const_argument (Ast.unary Minus (Ast.literal (text word))), shown rest)
+unfolding argument_rule same_kind
+negative_argument_read inner word rest = simp (upcoming-shown, past-shown, taken-shown)
+
+mod _ (inner : Inner) (tokens rest : List Token) (found : Ast Sort.type)
+    (reads : inner.type (shown tokens) ≡ Some (found, shown rest)) where
+  pub associated_type_read : (word : Word Identifier)
+      → argument_rule inner (shown (the word ∷ equals ∷ tokens))
+        ≡ Some (Ast.associated_type (text word) found, shown rest)
+  unfolding argument_rule same_kind second_is
+  associated_type_read word = simp (upcoming-shown, past-shown, taken-shown, reads)
+
+  mod _ (start : starts tokens ≡ true)
+      (no_equals : same_kind (first_kind tokens) Identifier && same_kind (second_kind tokens) Eq
+        ≡ false) where
+    argument_is_type :
+        argument_rule inner (shown tokens)
+        ≡ (inner_type >>= λ it.
+              "=" ⇒ is (Ast.generic_associated_type it) · inner_type
+              ∣ ":" ⇒ is (Ast.associated_bound it) · bounds_rule
+              ∣ is (Ast.type_argument it))
+            inner
+            (shown tokens)
+    unfolding argument_rule second_is
+    argument_is_type = simp (its-kind tokens, its-second tokens, no_equals,
+        not_lifetime tokens start, not_number tokens start, not_quoted tokens start,
+        not_true tokens start, not_false tokens start, not_minus tokens start,
+        not_brace tokens start, not_block tokens start, not_block_like tokens start,
+        not_expression tokens start)
+
+    pub type_argument_read :
+        lacks Eq rest
+        → lacks Colon rest
+        → argument_rule inner (shown tokens) ≡ Some (Ast.type_argument found, shown rest)
+    type_argument_read no_eq no_colon =
+        argument_is_type ∙ rw (reads, at-first Eq rest, no_eq, at-first Colon rest, no_colon) refl
+
+    pub generic_associated_type_read : (more after : List Token) (ty : Ast Sort.type)
+        → rest ≡ equals ∷ more
+        → inner.type (shown more) ≡ Some (ty, shown after)
+        → argument_rule inner (shown tokens)
+          ≡ Some (Ast.generic_associated_type found ty, shown after)
+    unfolding same_kind
+    generic_associated_type_read more after ty goes_on reads_more =
+        argument_is_type
+        ∙ rw (reads, goes_on, at-shown Eq equals more, after-shown equals more, reads_more) refl
+
+    pub associated_bound_read : (more after : List Token) (its : Ast (Sort.many Sort.bound))
+        → rest ≡ colon ∷ more
+        → bounds_rule inner (shown more) ≡ Some (its, shown after)
+        → argument_rule inner (shown tokens) ≡ Some (Ast.associated_bound found its, shown after)
+    unfolding same_kind
+    associated_bound_read more after its goes_on reads_more =
+        argument_is_type
+        ∙ rw (reads, goes_on, at-shown Eq colon more, at-shown Colon colon more,
+              after-shown colon more, reads_more)
+            refl
+
+-- Bounds
+
+pub lifetime_bound_read : (inner : Inner) (word : Word Lifetime) (rest : List Token)
+    → bound_rule inner (shown (the word ∷ rest)) ≡ Some (Ast.lifetime_bound (text word), shown rest)
+unfolding bound_rule same_kind
+lifetime_bound_read inner word rest = simp (upcoming-shown, past-shown, taken-shown)
+
+pub captures_read : (inner : Inner) (its : List Captured) (rest : List Token)
+    → length its < MAX_FILE_BYTES
+    → bound_rule inner (shown (use_word ∷ lt ∷ put_captured its (gt ∷ rest)))
+      ≡ Some (Ast.use_bound (captured_texts its), shown rest)
+unfolding bound_rule same_kind at_byte
+captures_read inner its rest few =
+    let reads = read_captured inner its MAX_FILE_BYTES rest few in
+    simp (upcoming-shown, front-shown, past-shown, taken-shown, reads)
+
+unfoldable pub starts_trait : List Token → Bool
+starts_trait tokens = is_name (first_kind tokens) || same_kind (first_kind tokens) ColonColon
+
+mod _ (tokens : List Token) (start : starts_trait tokens ≡ true) where
+  trait_not_lifetime : lacks Lifetime tokens
+  unfolding starts_trait is_name same_kind
+  trait_not_lifetime = grind_qf
+
+  trait_not_use : lacks Use tokens
+  unfolding starts_trait is_name same_kind
+  trait_not_use = grind_qf
+
+  trait_not_paren : lacks OpenParen tokens
+  unfolding starts_trait is_name same_kind
+  trait_not_paren = grind_qf
+
+  trait_not_question : lacks Question tokens
+  unfolding starts_trait is_name same_kind
+  trait_not_question = grind_qf
+
+  trait_not_for : lacks For tokens
+  unfolding starts_trait is_name same_kind
+  trait_not_for = grind_qf
+
+mod _ (inner : Inner) (tokens rest : List Token) (found : Ast Sort.path)
+    (reads : inner.trait (shown tokens) ≡ Some (found, shown rest))
+    (start : starts_trait tokens ≡ true) where
+  pub trait_bound_read : (is_optional : Bool) (lifetimes : List (Word Lifetime))
+      → length lifetimes < MAX_FILE_BYTES
+      → bound_rule inner (shown (put_if is_optional question (put_binder lifetimes tokens)))
+        ≡ Some (Ast.trait_bound is_optional (texts lifetimes) found, shown rest)
+  unfolding bound_rule same_kind
+  trait_bound_read true [] few =
+      simp
+        (upcoming-shown, past-shown, binder_none inner tokens (trait_not_for tokens start), reads)
+  trait_bound_read true (word ∷ words) few =
+      simp (upcoming-shown, past-shown, binder_some inner word words tokens few, reads)
+  trait_bound_read false [] few = simp (its-kind tokens, trait_not_lifetime tokens start,
+      trait_not_use tokens start, trait_not_paren tokens start, trait_not_question tokens start,
+      binder_none inner tokens (trait_not_for tokens start), reads)
+  trait_bound_read false (word ∷ words) few =
+      simp (upcoming-shown, past-shown, binder_some inner word words tokens few, reads)
+
+-- Several bounds
+
+abbrev pub MoreBounds : Inner → ℕ → List Token → List (Ast Sort.bound) → List Token → Type 0
+MoreBounds inner limit tokens found rest =
+    repeat limit (non at_next_bound) (just <· any_token · bound_rule) inner (shown tokens)
+    ≡ Some (found, shown rest)
+
+mod _ (inner : Inner) where
+  pub last_bound_read :
+      (limit : ℕ) (rest : List Token) → NoPlus rest → MoreBounds inner (suc limit) rest [] rest
+  unfolding repeat
+  last_bound_read limit rest no_plus = rw (at-first Plus rest, no_plus) refl
+
+  pub next_bound_read :
+      (limit : ℕ) (tokens more rest : List Token) (it : Ast Sort.bound)
+      (others : List (Ast Sort.bound))
+      → at_bound (shown tokens) ≡ true
+      → bound_rule inner (shown tokens) ≡ Some (it, shown more)
+      → MoreBounds inner limit more others rest
+      → MoreBounds inner (suc limit) (plus ∷ tokens) (it ∷ others) rest
+  unfolding repeat same_kind
+  next_bound_read limit tokens more rest it others start reads rests =
+      rw (at-shown Plus plus tokens, after-shown plus tokens, start, reads, rests) refl
+
+  pub some_bounds_read :
+      (tokens more rest : List Token) (it : Ast Sort.bound) (others : List (Ast Sort.bound))
+      → at_bound (shown tokens) ≡ true
+      → bound_rule inner (shown tokens) ≡ Some (it, shown more)
+      → MoreBounds inner MAX_FILE_BYTES more others rest
+      → NoPlus rest
+      → bounds_rule inner (shown tokens) ≡ Some (Ast.cons it (to_many others), shown rest)
+  unfolding bounds_rule
+  some_bounds_read tokens more rest it others start reads rests no_plus =
+      rw (start, reads, rests, at-first Plus rest, no_plus) refl
+
+  pub no_bounds_read : (rest : List Token)
+      → at_bound (shown rest) ≡ false
+      → bounds_rule inner (shown rest) ≡ Some (Ast.nil, shown rest)
+  unfolding bounds_rule
+  no_bounds_read rest none = rw none refl
+
+pub calm_no_bound : (rest : List Token) → Calm rest → at_bound (shown rest) ≡ false
+unfolding calm
+calm_no_bound rest quiet =
+    rw (at-first Lifetime rest, at-first OpenParen rest, at-first Question rest, at-first For rest,
+        second-first Lt rest, at-first Use rest, at-first Identifier rest, at-first SelfValue rest,
+        at-first SelfType rest, at-first Crate rest, at-first Super rest, at-first ColonColon rest,
+        at-first OpenPath rest)
+      grind_qf
+
+-- A trait's path, one level down
+
+pub trait_read : (inner : Inner) (tokens rest : List Token) (found : Ast Sort.path)
+    → starts_trait tokens ≡ true
+    → path_rule true inner (shown tokens) ≡ Some (found, shown rest)
+    → any_trait inner (shown tokens) ≡ Some (found, shown rest)
+unfolding starts_trait is_name
+trait_read inner tokens rest found start reads =
+    let plain : at_plain_path (shown tokens) ≡ true =
+      rw (at-first Identifier tokens, at-first SelfValue tokens, at-first SelfType tokens,
+          at-first Crate tokens, at-first Super tokens, at-first ColonColon tokens,
+          at-first OpenPath tokens)
+        grind_qf in
+    rw (plain, reads) refl

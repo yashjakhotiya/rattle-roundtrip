@@ -1,0 +1,34 @@
+-- Every type comes back from its text.
+from Every.Faces use calm
+from Every.Fuel use size_len
+from Every.RoundTrip use Reads, reads
+from Every.Tokens use bytes_len, no_trivia, render, shown, tokens_len
+from Every.Tree use Tree, erase, put, type
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌<◌
+from Rattle.base.specs.Text use Text
+from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+from Rattle.syntax.specs.Grammar use any_type, fuel, parse, within
+from Rattle.syntax.specs.Input use from_source
+from Rattle.syntax.specs.Lookahead use same_kind
+from native.List use length
+from std.List use []
+from std.Option use map, some as Some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- The text of a type, with a space after each token.
+abbrev pub type_text : Tree type → Text
+type_text ty = render (put ty [])
+
+-- Rattle's parser, with its own fuel, gives back any type whose text is under 2 GiB.
+pub round_trip : (ty : Tree type)
+    → 2 * length (type_text ty) + 1 < MAX_FILE_BYTES
+    → parse any_type (from_source (type_text ty)) ≡ Some (erase ty)
+unfolding shown calm same_kind Reads
+round_trip ty small =
+    let input = shown (put ty []) in
+    let tokens = tokens_len (put ty []) in
+    let sizes = size_len ty [] in
+    let bytes = bytes_len (put ty []) in
+    let read =
+      reads ty (fuel input) MAX_FILE_BYTES [] (rw bytes omega) omega omega refl λ _. refl in
+    ap (map λ found. found.0) (ap (any_type (within (fuel input))) (no_trivia (put ty [])) ∙ read)

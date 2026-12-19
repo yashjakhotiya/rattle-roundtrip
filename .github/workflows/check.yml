@@ -48,6 +48,7 @@ jobs:
         run: |
           antt check --no-cache proofs/released/src/Refused.antt
           antt check --no-cache proofs/fixed/src/Hint.antt
+          antt check --no-cache proofs/types
       - name: Law
         working-directory: rattle-roundtrip
         run: |
