@@ -1,0 +1,476 @@
+-- Writes a syntax tree as source text, with a space after each token.
+-- It looks at the tree alone. It has no lookahead, and makes no choice by what comes before or after.
+from Prim.Native.String use String
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Ast use Access, Ast, Modifiers, Sort
+from Rattle.syntax.specs.Input use from_source, joined
+from Rattle.syntax.specs.Lookahead use same_kind
+from Rattle.syntax.specs.Tokens use find_word, keywords, punctuation
+from Rattle.syntax.types use token-TokenKind as TokenKind
+from RattleLemmas.Text use codes
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none as None, some as Some
+
+-- How much a tree needs parentheses: not at all, as a condition, or as an operand.
+pub data Place : Type 0 where
+  free in_condition as_operand : Place
+
+pub record Style : Type 0 where
+  pub before : Text     -- between a list's elements, or before an optional part
+  pub place : Place
+  pub in_type : Bool
+  pub hints : Bool      -- whether to write a hint wherever the grammar reads one
+
+word : Text → Text
+word text = text ++ [ b' ' ]
+
+t : String → Text
+t spelling = word (codes spelling)
+
+when : Bool → Text → Text
+when test text = cond test text []
+
+spell : List (Text × TokenKind) → TokenKind → Text
+spell [] kind = []
+spell ((text, its) ∷ rest) kind = cond (same_kind its kind) (word text) (spell rest kind)
+
+maybe : Option Text → Text
+maybe None = []
+maybe (Some text) = word text
+
+names : List Text → Text
+names [] = []
+names (name ∷ rest) = word name ++ t "," ++ names rest
+
+binder : List Text → Text
+binder [] = []
+binder lifetimes = t "for" ++ t "<" ++ names lifetimes ++ t ">"
+
+access : Access → Text
+access it =
+    cond it.is_pinned (t "pin" ++ cond it.is_mutable (t "mut") (t "const")) (when it.is_mutable (t "mut"))
+
+generic_list : Text → Text
+generic_list [] = []
+generic_list text = t "<" ++ text ++ t ">"
+
+where_list : Text → Text
+where_list [] = []
+where_list text = t "where" ++ text
+
+spell_kind : Text → TokenKind
+spell_kind = find_word keywords
+
+modifiers : Modifiers → Text
+modifiers it =
+    when it.is_final (t "final")
+    ++ when it.is_const (t "const")
+    ++ when it.is_async (t "async")
+    ++ when it.is_unsafe (t "unsafe")
+    ++ maybe it.word
+
+-- The styles of a tree's parts.
+plain : Bool → Style
+plain hints = record { before = []; place = Place.free; in_type = false; hints = hints }
+typed : Bool → Style
+typed hints = record { before = []; place = Place.free; in_type = true; hints = hints }
+operand : Bool → Style
+operand hints = record { before = []; place = Place.as_operand; in_type = false; hints = hints }
+condition : Bool → Style
+condition hints = record { before = []; place = Place.in_condition; in_type = false; hints = hints }
+
+-- Elements with this between them, or an optional part with this before it.
+with : Text → Style → Style
+with text style = record style { before = text }
+
+-- Parentheses for a tree that isn't a single operand, or that can't stand in a condition.
+loose : Style → Text → Text
+loose style text = elim style.place [
+  | Place.as_operand ↦ t "(" ++ text ++ t ")"
+  | _ ↦ text
+]
+
+loosest : Style → Text → Text
+loosest style text = elim style.place [ Place.free ↦ text | _ ↦ t "(" ++ text ++ t ")" ]
+
+hint : Style → Text
+hint style = when style.hints (t "#" ++ t "[" ++ t "allow" ++ t "(" ++ t "x" ++ t ")" ++ t "]")
+
+-- One may stand first in any block.
+inner_hint : Style → Text
+inner_hint style = when style.hints (t "#" ++ t "!" ++ t "[" ++ t "allow" ++ t "(" ++ t "x" ++ t ")" ++ t "]")
+
+pub print : Style → {s : Sort} → Ast s → Text
+print style Ast.none = []
+print style (Ast.some it) = style.before ++ print (record style { before = [] }) it
+print style Ast.nil = []
+print style (Ast.cons first Ast.nil) = print (record style { before = [] }) first
+print style (Ast.cons first rest) =
+    print (record style { before = [] }) first ++ style.before ++ print style rest
+print style Ast.malformed = []
+-- path
+print style (Ast.plain_path segments) = print (with (t "::") style) segments
+print style (Ast.qualified_path ty trait segments) =
+    t "<" ++ print (typed style.hints) ty ++ print (with (t "as") (typed style.hints)) trait
+    ++ t ">" ++ t "::" ++ print (with (t "::") style) segments
+-- segment
+print style (Ast.plain_segment name Ast.nil) = word name
+print style (Ast.plain_segment name arguments) =
+    word name ++ when (not style.in_type) (t "::") ++ t "<"
+    ++ print (with (t ",") (typed style.hints)) arguments ++ t ">"
+print style (Ast.fn_segment name inputs output) =
+    word name ++ t "(" ++ print (with (t ",") (typed style.hints)) inputs ++ t ")"
+    ++ print (with (t "->") (typed style.hints)) output
+print style (Ast.level_fn_segment name levels inputs output) =
+    word name ++ t "<" ++ print (with (t ",") (typed style.hints)) levels ++ t ">"
+    ++ t "(" ++ print (with (t ",") (typed style.hints)) inputs ++ t ")"
+    ++ print (with (t "->") (typed style.hints)) output
+-- generic argument
+print style (Ast.type_argument ty) = print (typed style.hints) ty
+print style (Ast.lifetime_argument name) = word name
+print style (Ast.literal_argument token) = word token
+print style (Ast.const_argument value) = print (plain style.hints) value
+print style (Ast.associated_type name ty) = word name ++ t "=" ++ print (typed style.hints) ty
+print style (Ast.generic_associated_type left ty) =
+    print (typed style.hints) left ++ t "=" ++ print (typed style.hints) ty
+print style (Ast.associated_bound left bounds) =
+    print (typed style.hints) left ++ t ":" ++ print (with (t "+") (typed style.hints)) bounds
+-- type
+print style (Ast.named_type path) = print (typed style.hints) path
+print style Ast.never_type = t "!"
+print style Ast.inferred_type = t "_"
+print style (Ast.reference_type lifetime how target) =
+    t "&" ++ maybe lifetime ++ access how ++ print (record (typed style.hints) { place = Place.as_operand }) target
+print style (Ast.pointer_type is_mutable target) =
+    t "*" ++ cond is_mutable (t "mut") (t "const")
+    ++ print (record (typed style.hints) { place = Place.as_operand }) target
+print style (Ast.slice_type element) = t "[" ++ print (typed style.hints) element ++ t "]"
+print style (Ast.array_type element count) =
+    t "[" ++ print (typed style.hints) element ++ t ";" ++ print (plain style.hints) count ++ t "]"
+print style (Ast.tuple_type Ast.nil) = t "(" ++ t ")"
+print style (Ast.tuple_type elements) =
+    t "(" ++ print (with (t ",") (typed style.hints)) elements ++ t "," ++ t ")"
+print style (Ast.fn_type lifetimes is_unsafe abi levels inputs output) =
+    loose style (
+      binder lifetimes
+      ++ when is_unsafe (t "unsafe")
+      ++ elim abi [ None ↦ [] | Some name ↦ t "extern" ++ word name ]
+      ++ t "fn"
+      ++ elim levels [ Ast.nil ↦ [] | _ ↦ t "<" ++ print (with (t ",") (typed style.hints)) levels ++ t ">" ]
+      ++ t "(" ++ print (with (t ",") (typed style.hints)) inputs ++ t ")"
+      ++ print (with (t "->") (typed style.hints)) output)
+print style (Ast.dyn_type bounds) =
+    loose style (t "dyn" ++ print (with (t "+") (typed style.hints)) bounds)
+print style (Ast.impl_type bounds) =
+    loose style (t "impl" ++ print (with (t "+") (typed style.hints)) bounds)
+print style (Ast.macro_type name arguments) =
+    print (plain style.hints) name ++ t "!" ++ word (joined arguments)
+-- bound
+print style (Ast.lifetime_bound name) = word name
+print style (Ast.use_bound captures) = t "use" ++ t "<" ++ names captures ++ t ">"
+print style (Ast.trait_bound is_optional lifetimes name) =
+    when is_optional (t "?") ++ binder lifetimes ++ print (typed style.hints) name
+-- pattern
+print style Ast.wildcard = t "_"
+print style Ast.rest_pattern = t ".."
+print style (Ast.path_pattern path) = print (plain style.hints) path
+print style (Ast.binding by_reference how name) =
+    loose style (when by_reference (t "ref") ++ access how ++ word name)
+print style (Ast.at_pattern outer inner) =
+    loose style (print (plain style.hints) outer ++ t "@" ++ print (operand style.hints) inner)
+print style (Ast.literal_pattern is_negative token) = when is_negative (t "-") ++ word token
+print style (Ast.range_pattern start is_inclusive end) =
+    loose style (
+      print (operand style.hints) start ++ cond is_inclusive (t "..=") (t "..")
+      ++ print (operand style.hints) end)
+print style (Ast.reference_pattern is_mutable target) =
+    t "&" ++ when is_mutable (t "mut") ++ print (operand style.hints) target
+print style (Ast.tuple_pattern Ast.nil) = t "(" ++ t ")"
+print style (Ast.tuple_pattern elements) =
+    t "(" ++ print (with (t ",") (plain style.hints)) elements ++ t "," ++ t ")"
+print style (Ast.slice_pattern elements) =
+    t "[" ++ print (with (t ",") (plain style.hints)) elements ++ t "]"
+print style (Ast.or_pattern choices) =
+    loosest style (print (with (t "|") (operand style.hints)) choices)
+print style (Ast.variant_pattern name fields) =
+    print (plain style.hints) name ++ t "(" ++ print (with (t ",") (plain style.hints)) fields ++ t ")"
+print style (Ast.struct_pattern name fields has_rest) =
+    print (plain style.hints) name ++ t "{" ++ print (with [] (plain style.hints)) fields
+    ++ when has_rest (t "..") ++ t "}"
+print style (Ast.macro_pattern name arguments) =
+    print (plain style.hints) name ++ t "!" ++ word (joined arguments)
+print style (Ast.field_pattern name value) =
+    hint style ++ word name ++ t ":" ++ print (plain style.hints) value ++ t ","
+-- expression
+print style (Ast.literal token) = word token
+print style (Ast.named path) = print (plain style.hints) path
+print style (Ast.unary operator it) =
+    loose style (spell punctuation operator ++ print (operand style.hints) it)
+print style (Ast.borrow how place) =
+    loose style (t "&" ++ access how ++ print (operand style.hints) place)
+print style (Ast.raw_borrow is_mutable place) =
+    loose style (t "&" ++ t "raw" ++ cond is_mutable (t "mut") (t "const") ++ print (operand style.hints) place)
+print style (Ast.binary left operator right) =
+    loose style (
+      print (operand style.hints) left ++ spell punctuation operator
+      ++ print (operand style.hints) right)
+print style (Ast.range start is_inclusive end) =
+    loosest style (
+      print (operand style.hints) start ++ cond is_inclusive (t "..=") (t "..")
+      ++ print (operand style.hints) end)
+print style (Ast.cast it target) =
+    loose style (
+      print (operand style.hints) it ++ t "as"
+      ++ print (record (typed style.hints) { place = Place.as_operand }) target)
+print style (Ast.call callee arguments) =
+    loose style (
+      print (operand style.hints) callee ++ t "(" ++ print (with (t ",") (plain style.hints)) arguments
+      ++ t ")")
+print style (Ast.method_call it method arguments) =
+    loose style (
+      print (operand style.hints) it ++ t "." ++ print (plain style.hints) method
+      ++ t "(" ++ print (with (t ",") (plain style.hints)) arguments ++ t ")")
+print style (Ast.field it name) = loose style (print (operand style.hints) it ++ t "." ++ word name)
+print style (Ast.index it key) =
+    loose style (print (operand style.hints) it ++ t "[" ++ print (plain style.hints) key ++ t "]")
+print style (Ast.try it) = loose style (print (operand style.hints) it ++ t "?")
+print style (Ast.await it) = loose style (print (operand style.hints) it ++ t "." ++ t "await")
+print style (Ast.struct name fields base) =
+    loosest style (
+      print (plain style.hints) name ++ t "{" ++ print (with [] (plain style.hints)) fields
+      ++ print (with (t "..") (plain style.hints)) base ++ t "}")
+print style (Ast.tuple Ast.nil) = t "(" ++ t ")"
+print style (Ast.tuple elements) =
+    t "(" ++ print (with (t ",") (plain style.hints)) elements ++ t "," ++ t ")"
+print style (Ast.array elements) =
+    t "[" ++ print (with (t ",") (plain style.hints)) elements ++ t "]"
+print style (Ast.repeat value count) =
+    t "[" ++ print (plain style.hints) value ++ t ";" ++ print (plain style.hints) count ++ t "]"
+print style (Ast.closure is_move parameters result clauses body) =
+    loosest style (
+      hint style ++ when is_move (t "move") ++ t "|"
+      ++ print (with (t ",") (operand style.hints)) parameters ++ t "|"
+      ++ print (with (t "->") (typed style.hints)) result ++ print (with [] style) clauses
+      ++ print (plain style.hints) body)
+-- At the start of a statement, a macro's braces would end it.
+print style (Ast.macro name arguments) =
+    loose style (print (plain style.hints) name ++ t "!" ++ word (joined arguments))
+print style (Ast.ghost_macro name text) =
+    loose style (print (plain style.hints) name ++ t "!" ++ word text)
+print style (Ast.let_test left value) =
+    loose style (
+      t "let" ++ print (plain style.hints) left ++ t "=" ++ print (operand style.hints) value)
+print style (Ast.return value) = loosest style (t "return" ++ print (plain style.hints) value)
+print style (Ast.break label value) =
+    loosest style (t "break" ++ maybe label ++ print (plain style.hints) value)
+print style (Ast.continue label) = loosest style (t "continue" ++ maybe label)
+print style (Ast.block body) = loose style (t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.labeled label body) =
+    loose style (
+      elim label [ None ↦ [] | Some name ↦ word name ++ t ":" ]
+      ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.unsafe body) =
+    loose style (t "unsafe" ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.const_block body) =
+    loose style (t "const" ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.async is_move clauses body) =
+    loose style (
+      t "async" ++ when is_move (t "move") ++ print (with [] style) clauses
+      ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.async_closure it) = loosest style (hint style ++ t "async" ++ print (plain false) it)
+print style (Ast.do_finally body cleanup) =
+    loose style (
+      t "do" ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}"
+      ++ t "finally" ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) cleanup ++ t "}")
+print style (Ast.if_else test body otherwise) =
+    loose style (
+      t "if" ++ print (condition style.hints) test
+      ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}"
+      ++ print (with (t "else") (plain style.hints)) otherwise)
+print style (Ast.match scrutinee arms) =
+    loose style (
+      t "match" ++ print (condition style.hints) scrutinee
+      ++ t "{" ++ print (with [] (plain style.hints)) arms ++ t "}")
+print style (Ast.loop label body) =
+    loose style (
+      elim label [ None ↦ [] | Some name ↦ word name ++ t ":" ]
+      ++ t "loop" ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.while label test body) =
+    loose style (
+      elim label [ None ↦ [] | Some name ↦ word name ++ t ":" ]
+      ++ t "while" ++ print (condition style.hints) test
+      ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.for label left iterator body) =
+    loose style (
+      elim label [ None ↦ [] | Some name ↦ word name ++ t ":" ]
+      ++ t "for" ++ print (plain style.hints) left ++ t "in"
+      ++ print (condition style.hints) iterator
+      ++ t "{" ++ inner_hint style ++ print (with [] (plain style.hints)) body ++ t "}")
+print style (Ast.field_value name value) =
+    hint style ++ word name ++ t ":" ++ print (plain style.hints) value ++ t ","
+print style (Ast.match_arm left guard body) =
+    hint style ++ print (plain style.hints) left ++ print (with (t "if") (plain style.hints)) guard
+    ++ t "=>" ++ print (plain style.hints) body ++ t ","
+-- parameter
+print style (Ast.pattern_parameter left ty) =
+    hint style ++ print (operand style.hints) left ++ print (with (t ":") (typed style.hints)) ty
+print style (Ast.receiver lifetime how name) =
+    hint style ++ t "&" ++ maybe lifetime ++ access how ++ word name
+-- clause. `ghost g : { .. }` has no star, and neither has `for "target" { .. }`.
+print style (Ast.contract_clause keyword has_star None text) =
+    word keyword ++ when has_star (t "*") ++ word text
+print style (Ast.contract_clause keyword has_star (Some name) text) =
+    word keyword ++ when has_star (t "*") ++ word name
+    ++ when (same_kind (spell_kind keyword) TokenKind.Ghost) (t ":") ++ word text
+-- statement
+print style (Ast.evaluate it has_semicolon) =
+    hint style ++ print (plain style.hints) it ++ when has_semicolon (t ";")
+print style (Ast.let_statement left ty value otherwise) =
+    hint style ++ t "let" ++ print (plain style.hints) left
+    ++ print (with (t ":") (typed style.hints)) ty
+    ++ print (with (t "=") (plain style.hints)) value
+    ++ print (with (t "else" ++ t "{" ++ inner_hint style) (plain style.hints)) otherwise
+    ++ elim otherwise [ Ast.none ↦ [] | _ ↦ t "}" ]
+    ++ t ";"
+print style (Ast.item_statement unparsed) = joined unparsed
+print style (Ast.as_trait ty trait) = []
+-- attribute
+print style (Ast.attribute_named is_inner name value Ast.nil) =
+    t "#" ++ when is_inner (t "!") ++ t "[" ++ word name
+    ++ print (with (t "=") (plain style.hints)) value ++ t "]"
+print style (Ast.attribute_named is_inner name value arguments) =
+    t "#" ++ when is_inner (t "!") ++ t "[" ++ word name
+    ++ print (with (t "=") (plain style.hints)) value
+    ++ t "(" ++ print (with (t ",") (plain style.hints)) arguments ++ t ")" ++ t "]"
+-- generic
+print style (Ast.lifetime_parameter attributes name Ast.nil) =
+    print (with [] style) attributes ++ word name ++ t ","
+print style (Ast.lifetime_parameter attributes name bounds) =
+    print (with [] style) attributes ++ word name ++ t ":"
+    ++ print (with (t "+") (typed style.hints)) bounds ++ t ","
+print style (Ast.type_parameter attributes name Ast.nil default) =
+    print (with [] style) attributes ++ word name
+    ++ print (with (t "=") (typed style.hints)) default ++ t ","
+print style (Ast.type_parameter attributes name bounds default) =
+    print (with [] style) attributes ++ word name ++ t ":"
+    ++ print (with (t "+") (typed style.hints)) bounds
+    ++ print (with (t "=") (typed style.hints)) default ++ t ","
+print style (Ast.const_parameter attributes name ty default) =
+    print (with [] style) attributes ++ t "const" ++ word name ++ t ":"
+    ++ print (typed style.hints) ty ++ print (with (t "=") (typed style.hints)) default ++ t ","
+print style (Ast.level_parameter attributes name) =
+    print (with [] style) attributes ++ t "level" ++ word name ++ t ","
+-- predicate
+print style (Ast.level_bound name least) =
+    word name ++ t ">=" ++ print (condition style.hints) least ++ t ","
+print style (Ast.logic_level name) = t "logic" ++ word name ++ t ","
+print style (Ast.bounded lifetimes subject bounds) =
+    binder lifetimes ++ print (typed style.hints) subject ++ t ":"
+    ++ print (with (t "+") (typed style.hints)) bounds ++ t ","
+-- visibility
+print style Ast.private = []
+print style Ast.public = t "pub"
+print style (Ast.restricted path) =
+    t "pub" ++ t "(" ++ t "in" ++ print (plain style.hints) path ++ t ")"
+-- a field in a declaration
+print style (Ast.real_field attributes seen is_pinned name ty) =
+    print (with [] style) attributes ++ print style seen ++ when is_pinned (t "pin")
+    ++ elim name [ None ↦ [] | Some it ↦ word it ++ t ":" ] ++ print (typed style.hints) ty ++ t ","
+print style (Ast.ghost_field attributes seen name ty) =
+    print (with [] style) attributes ++ print style seen ++ t "ghost" ++ word name ++ t ":"
+    ++ word ty ++ t ","
+-- fields
+print style Ast.no_fields = []
+print style (Ast.tuple_fields fields) = t "(" ++ print (with [] style) fields ++ t ")"
+print style (Ast.named_fields fields) = t "{" ++ print (with [] style) fields ++ t "}"
+print style (Ast.variant_named attributes name parts discriminant) =
+    print (with [] style) attributes ++ word name ++ print style parts
+    ++ print (with (t "=") (plain style.hints)) discriminant ++ t ","
+-- import
+print style Ast.import_all = t "*"
+print style (Ast.import_name name None) = word name
+print style (Ast.import_name name (Some alias)) = word name ++ t "as" ++ word alias
+print style (Ast.import_within name rest) = word name ++ t "::" ++ print style rest
+print style (Ast.import_group imports) = t "{" ++ print (with (t ",") style) imports ++ t "}"
+-- declaration
+print style (Ast.impl_item generics polarity trait self_type name predicates members) =
+    t "impl" ++ generic_list (print (with [] style) generics)
+    ++ elim polarity [ None ↦ [] | Some kind ↦ spell punctuation kind ]
+    ++ print (typed style.hints) trait ++ elim trait [ Ast.none ↦ [] | _ ↦ t "for" ]
+    ++ print (typed style.hints) self_type
+    ++ elim name [ None ↦ [] | Some it ↦ t "as" ++ word it ]
+    ++ where_list (print (with [] style) predicates)
+    ++ t "{" ++ print (with [] style) members ++ t "}"
+print style (Ast.inner_attribute attribute) = print style attribute
+print style (Ast.function_item abi name generics parameters result predicates clauses body) =
+    elim abi [ None ↦ [] | Some it ↦ t "extern" ++ word it ]
+    ++ t "fn" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ t "(" ++ print (with (t ",") (operand style.hints)) parameters ++ t ")"
+    ++ print (with (t "->") (typed style.hints)) result
+    ++ where_list (print (with [] style) predicates)
+    ++ print (with [] style) clauses
+    ++ elim body [ None ↦ t ";" | Some text ↦ word (joined text) ]
+print style (Ast.struct_item name generics predicates parts) =
+    t "struct" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ elim parts [
+      | Ast.named_fields _ ↦ where_list (print (with [] style) predicates) ++ print style parts
+      | _ ↦ print style parts ++ where_list (print (with [] style) predicates) ++ t ";"
+    ]
+print style (Ast.enum_item name generics predicates variants) =
+    t "enum" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ where_list (print (with [] style) predicates)
+    ++ t "{" ++ print (with [] style) variants ++ t "}"
+print style (Ast.trait_item name generics Ast.nil predicates members) =
+    t "trait" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ where_list (print (with [] style) predicates)
+    ++ t "{" ++ print (with [] style) members ++ t "}"
+print style (Ast.trait_item name generics supertraits predicates members) =
+    t "trait" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ t ":" ++ print (with (t "+") (typed style.hints)) supertraits
+    ++ where_list (print (with [] style) predicates)
+    ++ t "{" ++ print (with [] style) members ++ t "}"
+print style (Ast.type_alias name generics bounds predicates ty later_predicates) =
+    t "type" ++ word name ++ generic_list (print (with [] style) generics)
+    ++ elim bounds [ Ast.nil ↦ [] | _ ↦ t ":" ++ print (with (t "+") (typed style.hints)) bounds ]
+    ++ where_list (print (with [] style) predicates)
+    ++ print (with (t "=") (typed style.hints)) ty
+    ++ where_list (print (with [] style) later_predicates) ++ t ";"
+print style (Ast.const_item name ty value) =
+    t "const" ++ word name ++ t ":" ++ print (typed style.hints) ty
+    ++ print (with (t "=") (plain style.hints)) value ++ t ";"
+print style (Ast.static_item is_mutable name ty value) =
+    t "static" ++ when is_mutable (t "mut") ++ word name ++ t ":" ++ print (typed style.hints) ty
+    ++ print (with (t "=") (plain style.hints)) value ++ t ";"
+print style (Ast.module_item name Ast.none) = t "mod" ++ word name ++ t ";"
+print style (Ast.module_item name (Ast.some items)) =
+    t "mod" ++ word name ++ t "{" ++ print (with [] style) items ++ t "}"
+print style (Ast.module_item name _) = []
+print style (Ast.extern_crate name alias) =
+    t "extern" ++ t "crate" ++ word name ++ elim alias [ None ↦ [] | Some it ↦ t "as" ++ word it ] ++ t ";"
+print style (Ast.extern_block abi items) =
+    t "extern" ++ word abi ++ t "{" ++ print (with [] style) items ++ t "}"
+print style (Ast.ghost_item name ty value) =
+    t "ghost" ++ word name ++ elim ty [ None ↦ [] | Some it ↦ t ":" ++ word it ]
+    ++ elim value [ None ↦ [] | Some it ↦ t "=" ++ word it ] ++ t ";"
+print style (Ast.ghost_use text) = t "ghost" ++ word text ++ t ";"
+print style (Ast.use_item what) = t "use" ++ print style what ++ t ";"
+print style (Ast.macro_rules name rules) = t "macro_rules" ++ t "!" ++ word name ++ joined rules
+print style (Ast.macro_item name arguments) = print (plain style.hints) name ++ t "!" ++ word (joined arguments)
+-- item
+print style (Ast.declared attributes seen changes (Ast.macro_item name arguments)) =
+    hint style ++ print style (Ast.macro_item name arguments)
+print style (Ast.declared attributes seen changes what) =
+    print (with [] style) attributes ++ print style seen ++ modifiers changes ++ print style what
+
+-- An item as a statement, which the grammar keeps as text, with the space after it.
+pub as_statement : Ast Sort.item → Ast Sort.statement
+as_statement it = Ast.item_statement (from_source (print (plain false) it))
+
+pub print_file : (hints : Bool) → Ast (Sort.many Sort.item) → Text
+print_file hints items = print (with [] (plain hints)) items
+
+-- The `}` has to be the last byte.
+pub print_body : (hints : Bool) → Ast (Sort.many Sort.statement) → Text
+print_body hints statements =
+    t "{" ++ inner_hint (plain hints) ++ print (with [] (plain hints)) statements ++ [ b'}' ]

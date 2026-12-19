@@ -1,0 +1,17 @@
+{
+  "name": "Fixed",
+  "mounts": {
+    "Rattle.syntax.specs": "../../build/rattle/rattle/reference/mounts/syntax",
+    "Rattle.base.specs": "../../build/rattle/rattle/reference/mounts/base",
+    "Rattle.limits.specs": "../../build/rattle/rattle/reference/mounts/limits",
+    "Rattle.core.specs": "../../build/rattle/rattle/reference/mounts/core",
+    "Rattle.std_lemmas.specs": "../../build/rattle/rattle/reference/mounts/std_lemmas",
+    "Rattle.syntax.types": "../../build/rattle/rattle/reference/mounts/syntax_types",
+    "RattleGenerated": "../../build/rattle/rattle/reference/mounts/generated",
+    "RattleLemmas": "../../build/rattle/rattle/reference/mounts/lemmas",
+    "RattleLanguage": "../../build/rattle/rattle/logic/semantics/language",
+    "native": "../../build/rattle/antt/lib/native",
+    "std": "../../build/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

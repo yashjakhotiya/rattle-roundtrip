@@ -1,0 +1,84 @@
+-- Programs that a tree of the grammar stands for, and that the grammar refuses, as released.
+from Rattle.syntax.specs.Grammar use body, expansion, file, within
+from Rattle.syntax.specs.Grammar.Expressions use
+    any_block_like, arm, block, borrow, clause, clauses, closure, field_value, keyword_expr,
+    labeled, operator, path_expr, pattern_parameter, primary, statement, suffix, unary
+from Rattle.syntax.specs.Grammar.Items use
+    any_import, attribute, attributes, declaration, fields, generic, generics, ghost_use, impl,
+    item, named_field, parameter, predicate, predicates, tuple_field, variant, visibility
+from Rattle.syntax.specs.Grammar.Patterns use any_alternative, field_pat, literal_pat, pat, path_pat
+from Rattle.syntax.specs.Grammar.Types use
+    any_type, argument, array_length, binder, bound, bounds, path
+from Rattle.syntax.specs.Characters use has_forbidden, is_forbidden
+from Rattle.syntax.specs.AnttText use antt_len, antt_step, close_antt, literal_len
+from Rattle.syntax.specs.Hints use after_bracket, after_hint, after_hints, at_hinted_call, hints_len
+from Rattle.syntax.specs.Input use
+    close_piece, close_pieces, closes, drop_bytes, from_source, front, group_len, has_token, joined,
+    opens, past_trivia, prepend, size, take_bytes, upcoming
+from Rattle.syntax.specs.ItemText use after_item, item_len
+from Rattle.syntax.specs.Lookahead use
+    at_byte, at_word, closure_is_second, continues_braced_call, same_kind, second_is,
+    starts_braced_call
+from Rattle.syntax.specs.Notation use extend, repeat
+from Rattle.syntax.specs.Operators use precedence
+from Rattle.syntax.specs.Tokens use
+    after_comment, after_trivia, block_len, close_braces, close_brackets, closing_quote,
+    closing_raw, closing_slash, decimal_end, first_token, hash_count, is_closer, is_opener, is_wide,
+    is_word_byte, may_be_raw, number_len, punctuation_token, quoted, raw_string, skip_trivia,
+    starts_comment, starts_raw, starts_raw_name, unit_len, wide_len, word_end, word_token
+from RattleLemmas.Text use codes
+from std.Option use none as None
+from std.Path use refl, ◌≡◌
+
+pub record Refused : Type 0 where
+  -- A clause's word as a bound, before a `{`.
+  pub a_bound_named_spec : file (codes "trait T: spec { }") ≡ None
+  -- A target's clause after a bound.
+  pub a_target_after_bounds : file (codes "fn f() -> impl Copy for \"x86-64-v3\" { 1 } { }") ≡ None
+  -- A pinned tuple field whose type starts with no name.
+  pub a_pinned_array : file (codes "struct S(pin [u8; 4]);") ≡ None
+  -- An impl for the type `!`.
+  pub an_impl_for_never : file (codes "impl ! { }") ≡ None
+  -- An impl for a type that starts with a `<`.
+  pub an_impl_for_a_projection : file (codes "impl <u8 as Tr>::X { }") ≡ None
+  -- A hint before a macro whose path starts with a keyword.
+  pub a_hinted_crate_macro : file (codes "#[allow(x)] crate::m! { }") ≡ None
+  -- A hint before a quoted literal.
+  pub a_hinted_literal : body (from_source (codes "{ match c { #[allow(x)] 'a' => 1, _ => 0 } }")) ≡ None
+  -- A hint before an `async` closure.
+  pub a_hinted_async_closure : body (from_source (codes "{ let c = [#[inline] async || 0]; }")) ≡ None
+  -- A block that holds only a hint.
+  pub a_hint_alone : body (from_source (codes "{ { #![allow(x)] } }")) ≡ None
+  -- An item in a body that starts with `safe`.
+  pub a_safe_item : body (from_source (codes "{ safe fn f() { } }")) ≡ None
+  -- An item in a body that starts with `async extern`.
+  pub an_async_extern_item : body (from_source (codes "{ async extern \"C\" fn f() { } }")) ≡ None
+
+pub refused : Refused
+unfolding
+  within file body expansion suffix operator statement block arm labeled any_block_like field_value
+  path_expr clause clauses pattern_parameter closure keyword_expr primary borrow unary attribute
+  attributes generic generics predicate predicates parameter visibility named_field tuple_field
+  fields variant any_import impl ghost_use declaration item pat field_pat literal_pat path_pat
+  any_alternative binder bound bounds argument path array_length any_type is_forbidden has_forbidden
+  literal_len antt_step close_antt antt_len after_bracket after_hint after_hints hints_len
+  at_hinted_call prepend joined size drop_bytes take_bytes front upcoming past_trivia has_token
+  opens closes close_piece close_pieces group_len after_item item_len same_kind second_is at_word
+  at_byte closure_is_second continues_braced_call starts_braced_call repeat extend precedence
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len first_token starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+refused = record {
+  a_bound_named_spec = refl;
+  a_target_after_bounds = refl;
+  a_pinned_array = refl;
+  an_impl_for_never = refl;
+  an_impl_for_a_projection = refl;
+  a_hinted_crate_macro = refl;
+  a_hinted_literal = refl;
+  a_hinted_async_closure = refl;
+  a_hint_alone = refl;
+  a_safe_item = refl;
+  an_async_extern_item = refl;
+}

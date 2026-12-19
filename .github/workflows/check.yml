@@ -1,0 +1,57 @@
+name: check
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RATTLE: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  # antt gives the same verdicts without these, and builds in less memory.
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+jobs:
+  antt:
+    runs-on: ubuntu-latest
+    steps:
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/antt
+          key: antt-${{ env.RATTLE }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git init -q rattle && cd rattle
+          git fetch -q --depth 1 https://github.com/anthropics/rattle "$RATTLE" && git checkout -q FETCH_HEAD
+          rustup toolchain install nightly-2026-08-15 --profile minimal
+          cd antt && cargo +nightly-2026-08-15 build --release -p antt
+          mkdir -p ~/antt && cp target/release/antt ~/antt/
+  law:
+    needs: antt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: rattle-roundtrip}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/antt
+          key: antt-${{ env.RATTLE }}
+          fail-on-cache-miss: true
+      - run: |
+          git init -q rattle && cd rattle
+          git fetch -q --depth 1 https://github.com/anthropics/rattle "$RATTLE" && git checkout -q FETCH_HEAD
+          mkdir -p ../rattle-roundtrip/build && cp -r . ../rattle-roundtrip/build/rattle
+          git -C ../rattle-roundtrip/build/rattle apply ../../spec.patch
+          echo ~/antt >> "$GITHUB_PATH"
+      - name: Proofs
+        working-directory: rattle-roundtrip
+        run: |
+          antt check proofs/released/src/Refused.antt
+          antt check proofs/fixed/src/Hint.antt
+      - name: Law
+        working-directory: rattle-roundtrip
+        run: |
+          python3 roundtrip.py --every 10
+          python3 roundtrip.py --every 10 --hints
+          python3 roundtrip.py --every 10 --rattle build/rattle
+          python3 roundtrip.py --every 10 --rattle build/rattle --hints

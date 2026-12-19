@@ -1,0 +1,185 @@
+-- A hint is read whole, whatever text follows it. The released grammar has no such proof, since there
+-- `at_prefix` looks past the hint's `]`.
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.base.specs.Text use Text
+from Rattle.syntax.specs.Hints use after_bracket, after_hint, after_hints, at_hinted_call, hints_len
+from Rattle.syntax.specs.Lookahead use
+    at_byte, at_word, closure_is_second, continues_braced_call, same_kind, second_is,
+    starts_braced_call
+from Rattle.syntax.specs.Input use
+    from_source, close_piece, close_pieces, closes, drop_bytes, front, group_len, has_token, joined,
+    opens, past_trivia, prepend, size, take_bytes, upcoming
+from Rattle.syntax.specs.Tokens use
+    after_comment, after_trivia, block_len, close_braces, close_brackets, closing_quote,
+    closing_raw, closing_slash, decimal_end, first_token, hash_count, is_closer, is_opener, is_wide,
+    is_word_byte, may_be_raw, number_len, punctuation_token, quoted, raw_string, skip_trivia,
+    starts_comment, starts_raw, starts_raw_name, unit_len, wide_len, word_end, word_token
+from Rattle.syntax.specs.Tokens use is_quote, starts_block, starts_prefixed
+from Rattle.syntax.types use
+    End, SlashStar, Unknown, Identifier, Number, Pound, OpenBracket, OpenParen, CloseParen,
+    CloseBracket, token-TokenKind as TokenKind
+from RattleLemmas.Lists use get_or_zero
+from RattleLemmas.Tests use if◌then◌else◌
+from native.Bool use eqb, ltb
+from native.List use drop, length, take
+from Rattle.core.specs.Text.Char use is_ascii_digit
+from RattleLemmas.Text use codes
+from std.Bool use Bool, false, not, true
+from std.List use ◌++◌, ◌∷◌
+from std.Option use some as Some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+nonempty : Text → TokenKind × ℕ
+nonempty text =
+    let first = get_or_zero text 0 in
+    if not (is_word_byte first)
+    then (if is_quote first then quoted text
+        else if starts_block text then (SlashStar, length text)
+        else if ltb first 0x80 then punctuation_token text
+        else (Unknown, wide_len text))
+    else if is_ascii_digit first then (Number, number_len text)
+    else if starts_raw text then raw_string text
+    else if starts_prefixed text then (let inner = quoted (drop 1 text) in (inner.0, 1 + inner.1))
+    else if starts_raw_name text then (Identifier, word_end text 2)
+    else (word_token (take (word_end text 0) text), word_end text 0)
+
+suc_is_not_zero : (n : ℕ) → eqb (suc n) 0 ≡ false
+suc_is_not_zero n = grind_qf
+
+scans : (byte : ℕ) (rest : Text) → first_token (byte ∷ rest) ≡ nonempty (byte ∷ rest)
+unfolding first_token nonempty
+scans byte rest = ap (λ test. if test then (End, 0) else nonempty (byte ∷ rest)) (suc_is_not_zero (length rest))
+
+reads0 : (rest : Text) → first_token (codes "#[allow(x)]" ++ rest) ≡ (Pound, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads0 rest = scans _ _
+
+reads1 : (rest : Text) → first_token (codes "[allow(x)]" ++ rest) ≡ (OpenBracket, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads1 rest = scans _ _
+
+reads2 : (rest : Text) → first_token (codes "allow(x)]" ++ rest) ≡ (Identifier, 5)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads2 rest = scans _ _
+
+reads3 : (rest : Text) → first_token (codes "(x)]" ++ rest) ≡ (OpenParen, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads3 rest = scans _ _
+
+reads4 : (rest : Text) → first_token (codes "x)]" ++ rest) ≡ (Identifier, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads4 rest = scans _ _
+
+reads5 : (rest : Text) → first_token (codes ")]" ++ rest) ≡ (CloseParen, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads5 rest = scans _ _
+
+reads6 : (rest : Text) → first_token (codes "]" ++ rest) ≡ (CloseBracket, 1)
+unfolding
+  nonempty is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count
+  starts_raw closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len
+  punctuation_token is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len
+  close_braces is_opener is_closer close_brackets
+reads6 rest = scans _ _
+
+at_close : (limit : ℕ) (rest : Text)
+    → after_bracket (suc limit) (from_source (codes "]" ++ rest)) ≡ Some (past_trivia (from_source rest))
+unfolding
+  after_bracket after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+at_close limit rest = simp (reads6 rest) refl
+
+past5 : (limit : ℕ) (rest : Text)
+    → after_bracket (suc limit) (from_source (codes ")]" ++ rest)) ≡ after_bracket limit (from_source (codes "]" ++ rest))
+unfolding
+  after_bracket after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+past5 limit rest = simp (reads5 rest, reads6 rest) refl
+
+past4 : (limit : ℕ) (rest : Text)
+    → after_bracket (suc limit) (from_source (codes "x)]" ++ rest)) ≡ after_bracket limit (from_source (codes ")]" ++ rest))
+unfolding
+  after_bracket after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+past4 limit rest = simp (reads4 rest, reads5 rest) refl
+
+past3 : (limit : ℕ) (rest : Text)
+    → after_bracket (suc limit) (from_source (codes "(x)]" ++ rest)) ≡ after_bracket limit (from_source (codes "x)]" ++ rest))
+unfolding
+  after_bracket after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+past3 limit rest = simp (reads3 rest, reads4 rest) refl
+
+past2 : (limit : ℕ) (rest : Text)
+    → after_bracket (suc limit) (from_source (codes "allow(x)]" ++ rest)) ≡ after_bracket limit (from_source (codes "(x)]" ++ rest))
+unfolding
+  after_bracket after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+past2 limit rest = simp (reads2 rest, reads3 rest) refl
+
+walks : (limit : ℕ) (rest : Text)
+    → after_bracket (suc (suc (suc (suc (suc limit))))) (from_source (codes "allow(x)]" ++ rest)) ≡ Some (past_trivia (from_source rest))
+walks limit rest = past2 _ rest ∙ past3 _ rest ∙ past4 _ rest ∙ past5 _ rest ∙ at_close limit rest
+
+-- A hint is read whole, whatever follows it.
+pub hint_is_read : (is_closure : Bool) (rest : Text)
+    → after_hint is_closure (from_source (codes "#[allow(x)]" ++ rest)) ≡ Some (past_trivia (from_source rest))
+unfolding
+  after_hint after_hints hints_len at_hinted_call same_kind second_is at_word at_byte
+  closure_is_second continues_braced_call starts_braced_call prepend joined size drop_bytes
+  take_bytes front upcoming past_trivia has_token opens closes close_piece close_pieces group_len
+  is_word_byte word_end word_token decimal_end number_len closing_quote quoted hash_count starts_raw
+  closing_raw raw_string may_be_raw starts_raw_name closing_slash block_len punctuation_token
+  is_wide wide_len starts_comment after_trivia skip_trivia after_comment unit_len close_braces
+  is_opener is_closer close_brackets
+hint_is_read false rest = simp (reads0 rest, reads1 rest, reads2 rest, reads3 rest) (walks _ rest)
+hint_is_read true rest = simp (reads0 rest, reads1 rest, reads2 rest, reads3 rest) (walks _ rest)

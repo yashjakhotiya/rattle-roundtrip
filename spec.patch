@@ -1,0 +1,250 @@
+diff --git a/rattle/compiler/syntax/specs/Grammar/Items.antt b/rattle/compiler/syntax/specs/Grammar/Items.antt
+index c1b019f..cb6884b 100644
+--- a/rattle/compiler/syntax/specs/Grammar/Items.antt
++++ b/rattle/compiler/syntax/specs/Grammar/Items.antt
+@@ -16,7 +16,7 @@ from Rattle.syntax.specs.Grammar.Words use
+ from Rattle.syntax.specs.Hints use at_hinted_call, at_tool
+ from Rattle.syntax.specs.Input use Input, braced_len
+ from Rattle.syntax.specs.Lookahead use
+-    Test, at, at_clause, at_list_end, at_word, next, non, second, second_is, third_is, ◌and◌, ◌or◌
++    Test, after_token, at, at_clause, at_list_end, at_word, next, non, second, second_is, spelled, third_is, ◌and◌, ◌or◌
+ from Rattle.syntax.specs.Notation use
+     Rule, any_token, braced, flag, group, is, its_kind, just, list, maybe_token, optional, token,
+     until, when, while, ◌<·◌, ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌∣◌
+@@ -95,6 +95,9 @@ parameter =
+         · optional ":" type)
+     ∣ pattern_parameter
+ 
++abbrev pub third : String → Test
++third spelling = third_is (spelled spelling)
++
+ -- The `(` after `pub` may also start a field's tuple type.
+ abbrev pub at_restriction : Test
+ at_restriction =
+@@ -112,13 +115,40 @@ visibility =
+ abbrev pub pin : Rule Bool
+ pin = when at_pin (is true <· any_token) ∣ is false
+ 
++-- A tuple field's `pin`. Before a `(`, a `<`, a `::` or a macro's `!` it is the type's own name.
++abbrev pub at_pinned_type : Test
++at_pinned_type =
++    at_pin
++    or at_word (codes "pin")
++      and (second "&"
++        or second "&&"
++        or second "*"
++        or second "["
++        or second "_"
++        or second "!" and non (third "(" or third "[" or third "{")
++        or second "Self"
++        or second "crate"
++        or second "super"
++        or second "dyn"
++        or second "impl"
++        or second "fn"
++        or second "for"
++        or second "unsafe"
++        or second "extern")
++
+ unfoldable pub named_field : Rule (Ast Sort.field_def)
+ named_field = attributes >>= λ before. visibility >>= λ scope.
+     "ghost" ⇒ is (Ast.ghost_field before scope) · identifier ~ ":" · antt
+     ∣ is (Ast.real_field before scope) · pin · (is Some · identifier) ~ ":" · type
+ 
+ unfoldable pub tuple_field : Rule (Ast Sort.field_def)
+-tuple_field = is Ast.real_field · attributes · visibility · pin · is None · type
++tuple_field =
++    is Ast.real_field
++    · attributes
++    · visibility
++    · (when at_pinned_type (is true <· any_token) ∣ is false)
++    · is None
++    · type
+ 
+ unfoldable pub fields : Rule (Ast Sort.fields)
+ fields =
+@@ -145,12 +175,28 @@ any_import =
+ abbrev pub members : Rule (Ast (Sort.many Sort.item))
+ members = λ inner. inner.members
+ 
++-- As opposed to the `<` of `impl <T as Tr>::X`.
++abbrev pub at_generics : Test
++at_generics =
++    second ">"
++    or second "#"
++    or second "const"
++    or (λ input. at_level (after_token input))
++    or (second_is Identifier or second_is Lifetime)
++      and (third ">" or third "," or third ":" or third "=")
++
++-- As opposed to the type `!`.
++abbrev pub at_polarity : Test
++at_polarity =
++    next "?"
++    or next "!" and non (second "{" or second "where" or second "as")
++
+ unfoldable pub impl : Rule (Ast Sort.declaration)
+ impl =
+     is Ast.impl_item
+       ~ "impl"
+-      · generics
+-      · (when (next "!" or next "?") (is Some · its_kind) ∣ is None)
++      · (when (next "<" and non at_generics) (is Ast.nil) ∣ generics)
++      · (when at_polarity (is Some · its_kind) ∣ is None)
+     >>= λ head.
+         (when at_plain_path (
+             trait >>= λ it.
+diff --git a/rattle/compiler/syntax/specs/Grammar/Types.antt b/rattle/compiler/syntax/specs/Grammar/Types.antt
+index 7d1030b..4ff782d 100644
+--- a/rattle/compiler/syntax/specs/Grammar/Types.antt
++++ b/rattle/compiler/syntax/specs/Grammar/Types.antt
+@@ -9,7 +9,7 @@ from Rattle.syntax.specs.Ast use Ast, Sort
+ from Rattle.syntax.specs.Grammar.Words use
+     abi, at_literal, at_name, at_path, at_plain_path, borrow_access, const_or_mut, lifetime, name
+ from Rattle.syntax.specs.Lookahead use
+-    Test, at, at_block, at_byte, at_clause, at_word, holds, next, non, second, second_is, ◌and◌,
++    Test, after_token, at, at_block, at_byte, at_word, holds, next, non, second, second_is, ◌and◌,
+     ◌or◌
+ from Rattle.syntax.specs.Notation use
+     Rule, any_token, bytes, each_after, fail, flag, fragment, group, is, its_kind, just, list,
+@@ -64,9 +64,12 @@ at_bound =
+     at Lifetime
+     or next "("
+     or next "?"
+-    or next "for"
++    or next "for" and second "<"
+     or next "use" and second "<"
+-    or at_plain_path and non at_clause and non at_logic
++    or at_plain_path
++
++abbrev pub at_next_bound : Test
++at_next_bound = next "+" and λ input. at_bound (after_token input)
+ 
+ abbrev pub captures : Rule (List Text)
+ captures =
+@@ -86,7 +89,10 @@ bound =
+     ∣ trait_bound
+ 
+ unfoldable pub bounds : Rule (Ast (Sort.many Sort.bound))
+-bounds = while at_bound (bound <· separator "+" (non at_bound))
++bounds =
++    when at_bound (
++      is Ast.cons · bound · while at_next_bound (just <· any_token · bound) <· flag "+")
++    ∣ is Ast.nil
+ 
+ unfoldable pub argument : Rule (Ast Sort.argument)
+ argument =
+diff --git a/rattle/compiler/syntax/specs/Hints.antt b/rattle/compiler/syntax/specs/Hints.antt
+index 3ffc76a..d7f0eee 100644
+--- a/rattle/compiler/syntax/specs/Hints.antt
++++ b/rattle/compiler/syntax/specs/Hints.antt
+@@ -39,7 +39,8 @@ at_hint_name is_closure =
+ 
+ -- It and the next token may be one that we don't know, like `cr".."`.
+ abbrev pub at_prefix : Test
+-at_prefix = second_is Quoted and non (next "=" or next "(" or next "," or at OpenExpression)
++at_prefix =
++    non (next "]" or next "=" or next "(" or next "," or at OpenExpression) and second_is Quoted
+ 
+ -- A path can end in one of these real attributes.
+ abbrev pub at_real_name : Test
+@@ -84,7 +85,12 @@ unfoldable pub hints_len : (is_closure : Bool) → Input → ℕ
+ hints_len is_closure input = size input - size (after_hints MAX_FILE_BYTES is_closure input)
+ 
+ abbrev pub at_call : Test
+-at_call = at Identifier and (second "!" or second "::") and non (at_word (codes "macro_rules"))
++at_call =
++    next "::"
++    or at OpenPath
++    or (at Identifier or next "self" or next "Self" or next "crate" or next "super")
++      and (second "!" or second "::")
++      and non (at_word (codes "macro_rules"))
+ 
+ unfoldable pub at_hinted_call : Test
+ at_hinted_call input = at_call (after_hints MAX_FILE_BYTES false input)
+diff --git a/rattle/compiler/syntax/specs/ItemText.antt b/rattle/compiler/syntax/specs/ItemText.antt
+index a7a6405..3a4cc58 100644
+--- a/rattle/compiler/syntax/specs/ItemText.antt
++++ b/rattle/compiler/syntax/specs/ItemText.antt
+@@ -6,7 +6,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+ from Rattle.limits.specs.TheConstants use MAX_FILE_BYTES
+ from Rattle.syntax.specs.Input use Input, group_len, past, size
+ from Rattle.syntax.specs.Lookahead use
+-    Test, at, at_block, at_byte, at_clause, at_list_end, next, second, second_is, token_len, ◌and◌,
++    Test, at, at_block, at_byte, at_clause, at_list_end, next, non, second, second_is, token_len, ◌and◌,
+     ◌or◌
+ from Rattle.syntax.types use
+     CloseBrace, CloseFragment, Identifier, Lifetime, parser-item_text-Part as Part
+@@ -21,6 +21,7 @@ after_tree input = past (get_or (group_len input) (token_len input)) input
+ abbrev pub ends_in_semicolon : Test
+ ends_in_semicolon =
+     next "use"
++    or next "ghost"
+     or next "type"
+     or next "static"
+     or next "const" and (second_is Identifier or second "_")
+@@ -29,7 +30,14 @@ abbrev pub at_function : Test
+ at_function = next "fn" and second_is Identifier
+ 
+ abbrev pub precedes_type : Test
+-precedes_type = next "->" or next "::" or next "&" or next "&&" or next "mut" or next "const"
++precedes_type =
++    next "->"
++    or next "::"
++    or next "&"
++    or next "&&"
++    or next "mut"
++    or next "const"
++    or (next "dyn" or next "impl" or next ":" or next "+" or next "?") and non (second_is Lifetime)
+ 
+ -- The part of the item that follows the next tree.
+ abbrev pub next_part : Part → Input → Part
+diff --git a/rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt b/rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt
+index f6dfccc..bb3a4d3 100644
+--- a/rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt
++++ b/rattle/third_party/rust/compiler/syntax/specs/Grammar/Expressions.antt
+@@ -18,7 +18,7 @@ from Rattle.syntax.specs.Lookahead use
+     second, second_is, starts_braced_call, ◌and◌, ◌or◌
+ from Rattle.syntax.specs.Notation use
+     Rule, any_token, bytes, chain, fail, flag, fragment, group, is, its_kind, just, list,
+-    maybe_token, measured, only_if, optional, separator, token, until, when, while, with_next, ◌<·◌,
++    maybe_token, measured, only_if, optional, pieces, separator, token, until, when, while, with_next, ◌<·◌,
+     ◌>>=◌, ◌~◌, ◌·◌, ◌⇒◌, ◌∣◌
+ from Rattle.syntax.specs.Operators use at_operator, at_second_comparison, precedence
+ from Rattle.syntax.specs.TheConstants use
+@@ -137,7 +137,8 @@ abbrev pub at_item : Test
+ at_item =
+     next "#"
+     or next "pub"
+-    or next "async" and (second "fn" or second "unsafe")
++    or next "async" and (second "fn" or second "unsafe" or second "extern")
++    or at_word (codes "safe") and (second "fn" or second "static")
+     or next "const" and non at_const_block
+     or next "final"
+     or next "unsafe" and non (second "{") and non (second_is OpenBlock)
+@@ -176,7 +177,11 @@ statement =
+       · flag ";"
+ 
+ abbrev pub statements : Rule (Ast (Sort.many Sort.statement))
+-statements = just <· token at_block · until (at_list_end CloseBrace) (hinted statement)
++statements =
++    just
++    <· token at_block
++    <· (when (next "#" and second "!") (hints false) ∣ pieces λ _. 0)
++    · until (at_list_end CloseBrace) (hinted statement)
+ 
+ unfoldable pub block : Rule (Ast (Sort.many Sort.statement))
+ block = statements ~ "}"
+@@ -267,7 +272,11 @@ keyword_expr structs =
+         (is Ast.async_closure <· any_token · closure structs)
+     ∣ "async" ⇒ is Ast.async · flag "move" · clauses · block
+     ∣ when (next "#")
+-        (hints true >>= λ _. when (next "|" or next "||" or next "move") (closure structs) ∣ fail)
++        (hints true >>= λ _. 
++          when (next "|" or next "||" or next "move") (closure structs)
++          ∣ when (next "async" and closure_is_second)
++            (is Ast.async_closure <· any_token · closure structs)
++          ∣ fail)
+     ∣ fail
+ 
+ unfoldable pub primary : (structs : Bool) → Rule (Ast Sort.expr)

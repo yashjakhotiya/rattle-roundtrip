@@ -1,0 +1,17 @@
+{
+  "name": "RoundTrip",
+  "mounts": {
+    "Rattle.syntax.specs": "../rattle/rattle/reference/mounts/syntax",
+    "Rattle.base.specs": "../rattle/rattle/reference/mounts/base",
+    "Rattle.limits.specs": "../rattle/rattle/reference/mounts/limits",
+    "Rattle.core.specs": "../rattle/rattle/reference/mounts/core",
+    "Rattle.std_lemmas.specs": "../rattle/rattle/reference/mounts/std_lemmas",
+    "Rattle.syntax.types": "../rattle/rattle/reference/mounts/syntax_types",
+    "RattleGenerated": "../rattle/rattle/reference/mounts/generated",
+    "RattleLemmas": "../rattle/rattle/reference/mounts/lemmas",
+    "RattleLanguage": "../rattle/rattle/logic/semantics/language",
+    "native": "../rattle/antt/lib/native",
+    "std": "../rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
