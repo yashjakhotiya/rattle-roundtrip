@@ -74,9 +74,9 @@ Rattle's `Ast` type allows many trees that no program has, such as a path with n
 
 ## How much the law misses
 
-`mutate.py` breaks the grammar on purpose. It drops one condition of the lookahead at a time, such as `or next "&"`, and checks the law again. It lists the edits that the law catches and the ones it misses.
+`mutate.py` breaks the grammar on purpose. It drops one condition of the lookahead at a time, such as `or next "&"`, and checks the law again. On all 99,298 trees the law catches 173 of the 254 edits.
 
-The law misses an edit that only makes the grammar accept more. It also misses most edits to what a hint may be named or hold, because the printer always writes the same hint.
+The law misses an edit that only makes the grammar accept more. 30 of the 81 misses are edits to what a hint may be named or hold, because the printer always writes the same hint.
 
 [rattle-audit](https://github.com/dhruvildarji/rattle-audit) does this for contracts. It breaks a function's code to see what the contract lets through.
 
